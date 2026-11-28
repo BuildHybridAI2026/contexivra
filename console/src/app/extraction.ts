@@ -71,10 +71,11 @@ const PROMPT = `You describe a reference image supplied by an organization to do
 Report only what is clearly visible about clothing, logos, vehicle, and equipment.
 Never describe or infer anything about the person: no face, body, age, gender, skin, or identity.
 Rules:
-- uniform_colors: main colors of the work garment, as simple lowercase English color names.
+- uniform_colors: colors of the upper work garment only (polo, shirt, jacket), including its collar and trims, as simple lowercase English color names. Ignore trousers, shoes, and background.
 - logo_text: the text of the logo exactly as written, or "${NOT_VISIBLE}".
+- logo_position: use the wearer's own left and right, not the viewer's. When the person faces the camera, a logo on the right side of the image is on the wearer's left chest.
 - vehicle_marking: the text or brand marking on the vehicle, "unmarked" if a vehicle is visible without marking, or "${NOT_VISIBLE}" if no vehicle is visible.
-- equipment: work items visible, such as parcel, scanner, bag, tool. Empty list if none.
+- equipment: every work item visible, held or attached to the person, such as parcel, scanner, bag, tool. Empty list if none.
 - Use "${NOT_VISIBLE}" when something is absent, hidden, or too blurred. Do not guess.
 - notes: one short sentence on anything that limits the reading (blur, occlusion, angle), or an empty string.
 Answer in JSON only.`;
