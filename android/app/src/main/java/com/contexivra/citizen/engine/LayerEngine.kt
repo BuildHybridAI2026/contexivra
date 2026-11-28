@@ -40,8 +40,16 @@ const val COVERAGE_THRESHOLD = 0.6
  * The model only extracts; every decision is made here, by rules.
  * [today] is an ISO date (YYYY-MM-DD).
  */
-fun assess(profile: Profile, observation: Observation, statement: Statement, today: String): Assessment {
-    val results = profile.layers.map { layer -> evaluate(layer, observation, statement) }
+fun assess(
+    profile: Profile,
+    observation: Observation,
+    statement: Statement,
+    today: String,
+    semantic: Map<String, SemanticVerdict> = emptyMap(),
+): Assessment {
+    val results = profile.layers.map { layer ->
+        refine(layer, evaluate(layer, observation, statement), semantic[layer.id])
+    }
 
     // An optional layer that could not be checked does not count against coverage.
     val counted = results.zip(profile.layers).filter { (result, layer) ->
@@ -62,6 +70,24 @@ fun assess(profile: Profile, observation: Observation, statement: Statement, tod
     return Assessment(outcome, results, coverage)
 }
 
+/** A model's opinion on one layer: do the observed cues mean the same as the reference? */
+data class SemanticVerdict(val status: LayerStatus, val reason: String)
+
+/** Layers where meaning matters more than exact words. Never the critical ones. */
+val SEMANTIC_LAYERS = setOf("uniform", "placement", "garment", "vehicle", "equipment")
+
+/**
+ * Lets the model's semantic comparison replace the word-by-word result, within limits:
+ * only on non-critical visual layers, and only when the rules had something to compare.
+ * The model can never turn "nothing visible" into a match.
+ */
+private fun refine(layer: Layer, rule: LayerResult, semantic: SemanticVerdict?): LayerResult {
+    val comparable = rule.status == LayerStatus.MATCH || rule.status == LayerStatus.MISMATCH
+    if (semantic == null || layer.critical || layer.id !in SEMANTIC_LAYERS || !comparable) return rule
+    if (semantic.status == LayerStatus.NOT_APPLICABLE) return rule
+    return rule.copy(status = semantic.status, reason = semantic.reason)
+}
+
 private fun evaluate(layer: Layer, observation: Observation, statement: Statement): LayerResult {
     val (status, reason) = when {
         !layer.enabled -> LayerStatus.NOT_APPLICABLE to "Disabled by the organization."
@@ -72,7 +98,7 @@ private fun evaluate(layer: Layer, observation: Observation, statement: Statemen
             "vehicle" -> vehicle(layer, observation, statement)
             "equipment" -> equipment(layer, observation)
             "badge" -> oneOf(layer, "valid_status", statement.badgeStatus, "badge status")
-            "protocol" -> protocol(layer, statement)
+            "protocol" -> protocol(layer, observation)
             "context" -> oneOf(layer, "service_type", statement.serviceType, "service")
             else -> LayerStatus.NOT_APPLICABLE to "This app version does not know this layer."
         }
@@ -157,14 +183,18 @@ private fun equipment(layer: Layer, observation: Observation): Verdict {
     }
 }
 
-private fun protocol(layer: Layer, statement: Statement): Verdict {
-    val action = statement.requestedAction
+private fun protocol(layer: Layer, observation: Observation): Verdict {
+    val prohibited = layer.strings("prohibited_actions")
+    val expected = layer.strings("expected_actions") + layer.strings("allowed_actions")
+    val seenProhibited = observation.actions.filter { action -> prohibited.any { same(it, action) } }
     return when {
-        action == null -> LayerStatus.UNKNOWN to "The requested action was not stated."
-        layer.strings("prohibited_actions").any { same(it, action) } ->
-            LayerStatus.MISMATCH to "The organization states its staff never ask for this."
-        layer.strings("allowed_actions").any { same(it, action) } ->
-            LayerStatus.MATCH to "The request is part of the published protocol."
-        else -> LayerStatus.UNKNOWN to "The request is not covered by the published protocol."
+        prohibited.isEmpty() && expected.isEmpty() ->
+            LayerStatus.NOT_APPLICABLE to "No reference published for this layer."
+        seenProhibited.isNotEmpty() ->
+            LayerStatus.MISMATCH to "Seen: ${seenProhibited.joinToString { it.replace('_', ' ') }}. " +
+                "The organization states its staff never do this."
+        observation.actions.any { action -> expected.any { same(it, action) } } ->
+            LayerStatus.MATCH to "The visible actions are part of the published protocol."
+        else -> LayerStatus.UNKNOWN to "No action of the published protocol is visible."
     }
 }

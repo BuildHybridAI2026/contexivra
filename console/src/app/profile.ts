@@ -90,8 +90,8 @@ export function parseList(text: string): string[] {
 
 /** Fixed layers of the delivery profile that do not come from a reference image. */
 const PROTOCOL_REFERENCE = {
-  allowed_actions: ['deliver_parcel', 'request_receipt_confirmation'],
-  prohibited_actions: ['request_bank_pin', 'request_unplanned_payment'],
+  expected_actions: ['carrying_parcel', 'handing_over_parcel', 'presenting_scanner'],
+  prohibited_actions: ['presenting_payment_terminal', 'holding_cash', 'entering_property'],
 };
 
 export const LAYER_IDS = [
@@ -171,7 +171,7 @@ export function buildLayers(draft: ReferenceDraft, disabled: ReadonlySet<string>
       valid_status: ['valid'],
       optional: true,
     }),
-    layer('protocol', 'Protocol', 'text', ['requested_action'], 'critical', PROTOCOL_REFERENCE),
+    layer('protocol', 'Actions', 'visual', ['actions'], 'critical', PROTOCOL_REFERENCE),
     layer('context', 'Context', 'text', ['service_type'], 'indicative', {
       service_type: ['parcel_delivery'],
     }),

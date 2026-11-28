@@ -10,7 +10,7 @@ class ObservationTest {
     private val valid = """
         {"uniform_type":"Polo","uniform_colors":["Yellow"," red ","not_visible","yellow"],
          "logo_text":" DEMO PARCEL ","logo_position":"left_chest","vehicle_type":"van",
-         "vehicle_marking":"DEMO PARCEL","equipment":["parcel"],"notes":""}
+         "vehicle_marking":"DEMO PARCEL","equipment":["parcel"],"actions":["carrying_parcel","dancing"],"notes":""}
     """.trimIndent()
 
     @Test
@@ -19,6 +19,7 @@ class ObservationTest {
         assertEquals("polo", observation.uniformType)
         assertEquals(listOf("yellow", "red"), observation.uniformColors)
         assertEquals("DEMO PARCEL", observation.logoText)
+        assertEquals(listOf("carrying_parcel"), observation.actions) // unknown actions are dropped
     }
 
     @Test

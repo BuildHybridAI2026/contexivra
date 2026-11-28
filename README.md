@@ -15,11 +15,11 @@ Built for the **#BuildHybridAI 2026** hackathon with **Firebase AI Logic Hybrid 
 
 | Folder | What | Status |
 |---|---|---|
-| `console/` | Organization console (Angular, Chrome): reference extraction with on-device Gemini Nano, review, and publication of a profile version | Extraction verified on-device; publication not yet run against the emulators |
-| `android/` | Citizen app (Kotlin, Jetpack Compose): photo, hybrid inference with Firebase AI Logic, deterministic layer comparison against the published profile | Builds, 17 unit tests pass; not yet run on a device |
+| `console/` | Organization console (Angular, Chrome): reference extraction with on-device Gemini Nano, review, and publication of a profile version | Extraction verified on-device; publication verified on the local emulators |
+| `android/` | Citizen app (Kotlin, Jetpack Compose): imported video, frames read by Firebase AI Logic hybrid inference and merged by vote, comparison against the published profile | Runs on an Android emulator with the cloud model; on-device inference not tested (no compatible phone) |
 | `backend/` | TypeScript backend | Not started |
-| `simulator/` | Lightweight 3D lab that exports synthetic scenes | Not started |
-| `emulators/` | Docker image and seed script for the local Firebase emulators | Written, not yet run |
+| `tools/demo-video/` | Script that draws the fictional demo videos (Pillow, ffmpeg) | Used to produce the videos bundled in the app |
+| `emulators/` | Docker image and seed script for the local Firebase emulators | Run locally |
 | `fixtures/` | Fictional profile, layers, and scenarios (JSON) | Design fixtures |
 
 All organizations, logos, and people in this repository are fictional.

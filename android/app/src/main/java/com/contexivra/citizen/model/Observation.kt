@@ -20,12 +20,23 @@ data class Observation(
     val vehicleType: String,
     val vehicleMarking: String,
     val equipment: List<String>,
+    /** Visible actions, from the closed list [KNOWN_ACTIONS]. */
+    val actions: List<String>,
     val notes: String,
 )
 
-/** What the citizen states about the situation. Null means "not stated". */
+/** The only actions the model may report. Anything else is dropped. */
+val KNOWN_ACTIONS = listOf(
+    "carrying_parcel",
+    "handing_over_parcel",
+    "presenting_scanner",
+    "presenting_payment_terminal",
+    "holding_cash",
+    "entering_property",
+)
+
+/** Optional context from outside the video. Null means "not stated". */
 data class Statement(
-    val requestedAction: String? = null,
     val serviceType: String? = null,
     val subcontractorConfirmed: Boolean = false,
     val badgeStatus: String? = null,
@@ -60,6 +71,7 @@ fun parseObservation(text: String): Observation {
         vehicleType = root.enumField("vehicle_type", VEHICLE_TYPES),
         vehicleMarking = root.stringField("vehicle_marking"),
         equipment = root.listField("equipment"),
+        actions = root.listField("actions").filter { it in KNOWN_ACTIONS },
         notes = root.stringField("notes"),
     )
 }
