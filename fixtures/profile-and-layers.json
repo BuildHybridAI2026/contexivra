@@ -1,0 +1,173 @@
+{
+  "fixture": true,
+  "organization_id": "demo-parcel",
+  "profile_id": "delivery",
+  "version": 1,
+  "status": "published",
+  "effective_from": "2026-11-26",
+  "expires_at": "2026-12-31",
+  "layers": [
+    {
+      "id": "uniform",
+      "label": "Uniforme",
+      "signal_type": "visual",
+      "observation_fields": [
+        "uniform_type",
+        "uniform_colors",
+        "logo"
+      ],
+      "severity": "indicative",
+      "enabled": true,
+      "missing_policy": "UNKNOWN",
+      "reference": {
+        "allowed_uniforms": [
+          {
+            "type": "polo",
+            "colors": [
+              "yellow",
+              "red"
+            ],
+            "logo": "DEMO PARCEL"
+          }
+        ]
+      },
+      "version": 1
+    },
+    {
+      "id": "placement",
+      "label": "Disposition",
+      "signal_type": "visual",
+      "observation_fields": [
+        "logo_position"
+      ],
+      "severity": "indicative",
+      "enabled": true,
+      "missing_policy": "UNKNOWN",
+      "reference": {
+        "logo_position": [
+          "left_chest"
+        ]
+      },
+      "version": 1
+    },
+    {
+      "id": "garment",
+      "label": "Silhouette professionnelle",
+      "signal_type": "visual",
+      "observation_fields": [
+        "garment_cut"
+      ],
+      "severity": "indicative",
+      "enabled": true,
+      "missing_policy": "UNKNOWN",
+      "reference": {
+        "garment_cut": [
+          "polo",
+          "jacket"
+        ]
+      },
+      "version": 1
+    },
+    {
+      "id": "vehicle",
+      "label": "Véhicule",
+      "signal_type": "visual",
+      "observation_fields": [
+        "vehicle_type",
+        "vehicle_marking"
+      ],
+      "severity": "indicative",
+      "enabled": true,
+      "missing_policy": "UNKNOWN",
+      "reference": {
+        "allowed_vehicles": [
+          {
+            "type": "van",
+            "marking": "DEMO PARCEL"
+          },
+          {
+            "type": "van",
+            "marking": "unmarked",
+            "condition": "confirmed_subcontractor"
+          }
+        ]
+      },
+      "version": 1
+    },
+    {
+      "id": "equipment",
+      "label": "Matériel",
+      "signal_type": "visual",
+      "observation_fields": [
+        "equipment"
+      ],
+      "severity": "indicative",
+      "enabled": true,
+      "missing_policy": "UNKNOWN",
+      "reference": {
+        "allowed_equipment": [
+          "parcel",
+          "scanner"
+        ]
+      },
+      "version": 1
+    },
+    {
+      "id": "badge",
+      "label": "Badge",
+      "signal_type": "registry",
+      "observation_fields": [
+        "badge_status"
+      ],
+      "severity": "indicative",
+      "enabled": true,
+      "missing_policy": "UNKNOWN",
+      "reference": {
+        "valid_status": [
+          "valid"
+        ],
+        "optional": true
+      },
+      "version": 1
+    },
+    {
+      "id": "protocol",
+      "label": "Protocole",
+      "signal_type": "text",
+      "observation_fields": [
+        "requested_action"
+      ],
+      "severity": "critical",
+      "enabled": true,
+      "missing_policy": "UNKNOWN",
+      "reference": {
+        "allowed_actions": [
+          "deliver_parcel",
+          "request_receipt_confirmation"
+        ],
+        "prohibited_actions": [
+          "request_bank_pin",
+          "request_unplanned_payment"
+        ]
+      },
+      "version": 1
+    },
+    {
+      "id": "context",
+      "label": "Contexte",
+      "signal_type": "text",
+      "observation_fields": [
+        "service_type"
+      ],
+      "severity": "indicative",
+      "enabled": true,
+      "missing_policy": "UNKNOWN",
+      "reference": {
+        "service_type": [
+          "parcel_delivery"
+        ]
+      },
+      "version": 1
+    }
+  ]
+}

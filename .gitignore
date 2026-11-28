@@ -1,0 +1,28 @@
+# Dependencies and builds
+node_modules/
+dist/
+build/
+.gradle/
+*.apk
+*.aab
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+envs/
+google-services.json
+GoogleService-Info.plist
+*.keystore
+*.jks
+local.properties
+.firebase/
+firebase-debug.log
+.wrangler/
+.dev.vars
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+*.log

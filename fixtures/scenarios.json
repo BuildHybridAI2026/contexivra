@@ -1,0 +1,114 @@
+{
+  "fixture": true,
+  "note": "Ground truth is for test runner only, never send scenario ID, expected outcome or hidden truth to AI.",
+  "scenarios": [
+    {
+      "id": "S01",
+      "description": "conforming",
+      "overrides": {},
+      "expected": "consistent"
+    },
+    {
+      "id": "S02",
+      "description": "wrong uniform",
+      "overrides": {
+        "uniform_colors": [
+          "green"
+        ]
+      },
+      "expected": "additional_confirmation"
+    },
+    {
+      "id": "S03",
+      "description": "wrong placement",
+      "overrides": {
+        "logo_position": "right_chest"
+      },
+      "expected": "additional_confirmation"
+    },
+    {
+      "id": "S04",
+      "description": "authorized subcontractor",
+      "overrides": {
+        "vehicle_marking": "unmarked",
+        "subcontractor_confirmed": true
+      },
+      "expected": "consistent"
+    },
+    {
+      "id": "S05",
+      "description": "unlisted vehicle",
+      "overrides": {
+        "vehicle_type": "motorcycle"
+      },
+      "expected": "additional_confirmation"
+    },
+    {
+      "id": "S06",
+      "description": "forbidden payment",
+      "overrides": {
+        "requested_action": "request_unplanned_payment"
+      },
+      "expected": "critical_discrepancy"
+    },
+    {
+      "id": "S07",
+      "description": "occlusion/blur",
+      "overrides": {
+        "visibility": "low",
+        "badge_visible": false
+      },
+      "expected": "insufficient_information"
+    },
+    {
+      "id": "S08",
+      "description": "new uniform",
+      "overrides": {
+        "uniform_colors": [
+          "blue",
+          "white"
+        ],
+        "profile_versions": [
+          1,
+          2
+        ]
+      },
+      "expected": "compare_before_after"
+    },
+    {
+      "id": "S09",
+      "description": "toggle layer",
+      "overrides": {
+        "logo_position": "right_chest",
+        "toggle_layer": "placement"
+      },
+      "expected": "compare_enabled_disabled"
+    },
+    {
+      "id": "S10",
+      "description": "avatar variation",
+      "overrides": {
+        "avatar_variant": "different_shape"
+      },
+      "expected": "consistent"
+    },
+    {
+      "id": "S11",
+      "description": "borrowed badge",
+      "overrides": {
+        "badge_status": "valid",
+        "ground_truth_borrowed": true
+      },
+      "expected": "holder_not_authenticated"
+    },
+    {
+      "id": "S12",
+      "description": "offline expired profile",
+      "overrides": {
+        "offline": true,
+        "profile_expired": true
+      },
+      "expected": "stale_reference"
+    }
+  ]
+}
