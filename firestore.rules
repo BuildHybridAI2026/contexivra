@@ -1,0 +1,32 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // An administrator of an organization has a document in organizations/{orgId}/admins/{uid}.
+    function isAdmin(orgId) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/organizations/$(orgId)/admins/$(request.auth.uid));
+    }
+
+    // Minimal approved projection, read by the citizen app. Never deleted from a client.
+    match /publishedProfiles/{publishedId} {
+      allow read: if true;
+      allow create, update: if isAdmin(request.resource.data.organization_id)
+        && publishedId == request.resource.data.organization_id + '_' + request.resource.data.profile_id;
+    }
+
+    match /organizations/{orgId} {
+      allow read: if isAdmin(orgId);
+
+      // Membership is managed by trusted code only.
+      match /admins/{uid} {
+        allow read: if request.auth != null && request.auth.uid == uid;
+      }
+
+      // A published version is immutable: it can be created, never changed or deleted.
+      match /profiles/{profileId}/versions/{version} {
+        allow read, create: if isAdmin(orgId);
+      }
+    }
+  }
+}

@@ -26,6 +26,8 @@ describe('parseObservation', () => {
   });
 
   it('rejects a list field that is not a list of strings', () => {
-    expect(() => parseObservation(JSON.stringify({ ...valid, equipment: 'parcel' }))).toThrow('equipment');
+    expect(() => parseObservation(JSON.stringify({ ...valid, equipment: 'parcel' }))).toThrow(
+      'equipment',
+    );
   });
 });

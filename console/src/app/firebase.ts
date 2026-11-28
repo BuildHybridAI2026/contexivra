@@ -1,6 +1,17 @@
 import { initializeApp, type FirebaseOptions } from 'firebase/app';
 import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { getAI, GoogleAIBackend, type AI } from 'firebase/ai';
+import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
+import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
+
+/** Local Firebase Emulator Suite. When set, Auth and Firestore never reach a real project. */
+export interface EmulatorConfig {
+  /** A "demo-" project id, which cannot reach real Firebase resources. */
+  projectId: string;
+  firestoreHost: string;
+  firestorePort: number;
+  authUrl: string;
+}
 
 /**
  * Runtime configuration, read from `public/firebase-config.json` (git-ignored).
@@ -14,6 +25,7 @@ export interface ConsoleConfig {
   appCheckDebug?: boolean;
   /** Cloud model used when inference does not run on-device. */
   cloudModel?: string;
+  emulators?: EmulatorConfig;
 }
 
 export const DEFAULT_CLOUD_MODEL = 'gemini-3.5-flash-lite';
@@ -21,12 +33,16 @@ export const DEFAULT_CLOUD_MODEL = 'gemini-3.5-flash-lite';
 const CONFIG_URL = 'firebase-config.json';
 const REQUIRED: (keyof FirebaseOptions)[] = ['apiKey', 'projectId', 'appId'];
 
-export interface AiLogic {
+export interface Services {
   ai: AI;
   cloudModel: string;
+  db: Firestore;
+  auth: Auth;
+  /** True when Auth and Firestore run in the local emulators. */
+  usingEmulators: boolean;
 }
 
-let pending: Promise<AiLogic> | undefined;
+let pending: Promise<Services> | undefined;
 
 async function loadConfig(): Promise<ConsoleConfig> {
   const response = await fetch(CONFIG_URL, { cache: 'no-store' });
@@ -44,14 +60,15 @@ async function loadConfig(): Promise<ConsoleConfig> {
   return config;
 }
 
-async function initialize(): Promise<AiLogic> {
+async function initialize(): Promise<Services> {
   const config = await loadConfig();
   const app = initializeApp(config.firebase);
 
   if (config.appCheckSiteKey) {
     if (config.appCheckDebug) {
       // Makes the App Check SDK print a debug token to register in the Firebase console.
-      (globalThis as { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+      (globalThis as { FIREBASE_APPCHECK_DEBUG_TOKEN?: boolean }).FIREBASE_APPCHECK_DEBUG_TOKEN =
+        true;
     }
     initializeAppCheck(app, {
       provider: new ReCaptchaEnterpriseProvider(config.appCheckSiteKey),
@@ -59,14 +76,27 @@ async function initialize(): Promise<AiLogic> {
     });
   }
 
-  return {
-    ai: getAI(app, { backend: new GoogleAIBackend() }),
-    cloudModel: config.cloudModel || DEFAULT_CLOUD_MODEL,
-  };
+  const ai = getAI(app, { backend: new GoogleAIBackend() });
+  const cloudModel = config.cloudModel || DEFAULT_CLOUD_MODEL;
+
+  if (config.emulators) {
+    // A second app keeps data in the local emulators while AI Logic stays on the real project.
+    const local = initializeApp(
+      { apiKey: 'demo-api-key', projectId: config.emulators.projectId, appId: 'demo-app' },
+      'local-emulators',
+    );
+    const db = getFirestore(local);
+    connectFirestoreEmulator(db, config.emulators.firestoreHost, config.emulators.firestorePort);
+    const auth = getAuth(local);
+    connectAuthEmulator(auth, config.emulators.authUrl, { disableWarnings: true });
+    return { ai, cloudModel, db, auth, usingEmulators: true };
+  }
+
+  return { ai, cloudModel, db: getFirestore(app), auth: getAuth(app), usingEmulators: false };
 }
 
-/** Firebase AI Logic on the Gemini Developer API, protected by App Check when configured. */
-export function getAiLogic(): Promise<AiLogic> {
+/** Firebase services of the console: AI Logic, Firestore, and Authentication. */
+export function getServices(): Promise<Services> {
   pending ??= initialize().catch((error: unknown) => {
     pending = undefined;
     throw error;

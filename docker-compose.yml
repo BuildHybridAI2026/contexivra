@@ -1,0 +1,21 @@
+# Local Firebase platform: Auth and Firestore emulators, with their web UI.
+#   docker compose up --build        start (UI on http://localhost:4000)
+#   node emulators/seed.mjs          create the demo organization and its administrator
+#   docker compose down              stop; data is kept in the "emulator-data" volume
+services:
+  firebase-emulators:
+    build: ./emulators
+    ports:
+      - "127.0.0.1:4000:4000"
+      - "127.0.0.1:4400:4400"
+      - "127.0.0.1:4500:4500"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9099:9099"
+      - "127.0.0.1:9150:9150"
+    volumes:
+      - ./firebase.json:/workspace/firebase.json:ro
+      - ./firestore.rules:/workspace/firestore.rules:ro
+      - emulator-data:/data
+
+volumes:
+  emulator-data:
