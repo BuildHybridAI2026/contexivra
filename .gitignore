@@ -26,3 +26,6 @@ firebase-debug.log
 .vscode/
 .DS_Store
 *.log
+
+# Firebase web configuration of each developer or judge
+firebase-config.json

@@ -1,5 +1,5 @@
 import { getGenerativeModel, InferenceMode, type InferenceSource } from 'firebase/ai'
-import { cloudModel, getAiLogic } from './firebase'
+import { getAiLogic } from './firebase';
 
 /**
  * Professional properties read from one reference image.
@@ -128,7 +128,8 @@ export async function extractReference(
     throw new Error('On-device inference accepts PNG and JPEG images only.')
   }
 
-  const model = getGenerativeModel(getAiLogic(), {
+  const { ai, cloudModel } = await getAiLogic();
+  const model = getGenerativeModel(ai, {
     mode: MODES[mode],
     onDeviceParams: {
       createOptions: {

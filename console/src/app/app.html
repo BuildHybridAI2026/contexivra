@@ -1,0 +1,76 @@
+<main class="page">
+  <header class="header">
+    <p class="brand">Contexivra</p>
+    <h1>Organization console</h1>
+    <p class="lead">
+      Read the professional properties of a reference image: uniform, logo, vehicle, equipment.
+      Review them before publishing a profile version.
+    </p>
+  </header>
+
+  <section class="panel">
+    <h2>1. Reference image</h2>
+    <label class="file">
+      <span>Choose a PNG or JPEG image</span>
+      <input type="file" accept="image/png,image/jpeg" (change)="selectFile($event)" />
+    </label>
+    @if (previewUrl(); as url) {
+      <img class="preview" [src]="url" alt="Selected reference" />
+    }
+    <p class="hint">Use fictional references only. Do not upload photos of real people.</p>
+  </section>
+
+  <section class="panel">
+    <h2>2. Where the analysis runs</h2>
+    <div class="modes">
+      @for (option of modes; track option.value) {
+        <label class="mode" [class.selected]="mode() === option.value">
+          <input
+            type="radio"
+            name="mode"
+            [value]="option.value"
+            [checked]="mode() === option.value"
+            (change)="mode.set(option.value)"
+          />
+          <span>
+            <strong>{{ option.title }}</strong>
+            <small>{{ option.detail }}</small>
+          </span>
+        </label>
+      }
+    </div>
+    <button type="button" class="primary" [disabled]="!file() || busy()" (click)="extract()">
+      {{ busy() ? 'Analyzing…' : 'Extract properties' }}
+    </button>
+    @if (download(); as progress) {
+      @if (progress < 1) {
+        <p class="hint">Downloading the local model: {{ percent(progress) }} %</p>
+      }
+    }
+  </section>
+
+  @if (error(); as message) {
+    <p class="notice" role="alert">Analysis unavailable: {{ message }}</p>
+  }
+
+  @if (result(); as extraction) {
+    <section class="panel">
+      <h2>3. Extracted properties</h2>
+      <p class="source">
+        <span class="badge" [class.on_device]="extraction.inferenceSource === 'on_device'">
+          {{ sourceLabel(extraction.inferenceSource) }}
+        </span>
+        <span>{{ seconds(extraction.durationMs) }} s</span>
+      </p>
+      <dl class="fields">
+        @for (field of fields; track field.key) {
+          <div>
+            <dt>{{ field.label }}</dt>
+            <dd>{{ display(extraction.observation[field.key]) }}</dd>
+          </div>
+        }
+      </dl>
+      <p class="hint">Extracted by a model. Check every value before publishing.</p>
+    </section>
+  }
+</main>

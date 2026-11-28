@@ -15,7 +15,7 @@ Built for the **#BuildHybridAI 2026** hackathon with **Firebase AI Logic Hybrid 
 
 | Folder | What | Status |
 |---|---|---|
-| `console/` | Organization console (TypeScript, Chrome): reference extraction with on-device Gemini Nano | Scaffolded |
+| `console/` | Organization console (Angular, Chrome): reference extraction with on-device Gemini Nano | First screen, not yet run against a Firebase project |
 | `android/` | Citizen app (Kotlin, Jetpack Compose) | Not started |
 | `backend/` | TypeScript backend | Not started |
 | `simulator/` | Lightweight 3D lab that exports synthetic scenes | Not started |
@@ -28,8 +28,15 @@ All organizations, logos, and people in this repository are fictional.
 ```bash
 cd console
 npm install
-npm run dev
+cp public/firebase-config.example.json public/firebase-config.json   # then fill it with your Firebase web app configuration
+npm start
 ```
+
+Open http://localhost:4200 in Chrome on desktop (version 139 or higher). On-device image
+input may need `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input` set to Enabled.
+
+`firebase-config.json` is git-ignored. It holds the **web app** configuration, never a
+service account key.
 
 ## License
 
