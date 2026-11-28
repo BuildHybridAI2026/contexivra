@@ -16,7 +16,7 @@ Built for the **#BuildHybridAI 2026** hackathon with **Firebase AI Logic Hybrid 
 | Folder | What | Status |
 |---|---|---|
 | `console/` | Organization console (Angular, Chrome): reference extraction with on-device Gemini Nano, review, and publication of a profile version | Extraction verified on-device; publication not yet run against the emulators |
-| `android/` | Citizen app (Kotlin, Jetpack Compose) | Not started |
+| `android/` | Citizen app (Kotlin, Jetpack Compose): photo, hybrid inference with Firebase AI Logic, deterministic layer comparison against the published profile | Builds, 17 unit tests pass; not yet run on a device |
 | `backend/` | TypeScript backend | Not started |
 | `simulator/` | Lightweight 3D lab that exports synthetic scenes | Not started |
 | `emulators/` | Docker image and seed script for the local Firebase emulators | Written, not yet run |
@@ -56,10 +56,26 @@ Open http://localhost:4200 in Chrome on desktop (version 139 or higher).
   `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input` set to Enabled. Chrome must
   report a working GPU or CPU class in `chrome://on-device-internals`.
 
-**3. Run the tests:**
+**3. Run the citizen app** (Android Studio, or the command line):
+
+```bash
+cd android
+./gradlew :app:installDebug      # needs app/google-services.json from your Firebase project
+```
+
+- Debug builds read the published profile from the local Firestore emulator. On the Android
+  emulator this works as is (`10.0.2.2`). On a phone connected by USB, add
+  `contexivra.emulatorHost=localhost` to `android/local.properties` and run
+  `adb reverse tcp:8080 tcp:8080`. An empty value uses the real Firebase project.
+- Publish a profile from the console first, otherwise the app has no reference to compare.
+- Inference is hybrid (`PREFER_ON_DEVICE`): Gemini Nano on phones that support it, the cloud
+  model otherwise. The result screen shows which one answered.
+
+**4. Run the tests:**
 
 ```bash
 cd console && npm test -- --watch=false
+cd android && ./gradlew :app:testDebugUnitTest
 ```
 
 ## License
