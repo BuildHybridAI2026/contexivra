@@ -23,9 +23,14 @@ service cloud.firestore {
         allow read: if request.auth != null && request.auth.uid == uid;
       }
 
-      // A published version is immutable: it can be created, never changed or deleted.
-      match /profiles/{profileId}/versions/{version} {
-        allow read, create: if isAdmin(orgId);
+      // Bookkeeping of a profile: last version number used and version applied.
+      match /profiles/{profileId} {
+        allow read, write: if isAdmin(orgId);
+
+        // A version is never modified. Only the oldest ones are removed (5 are kept).
+        match /versions/{version} {
+          allow read, create, delete: if isAdmin(orgId);
+        }
       }
     }
   }

@@ -16,6 +16,8 @@ const draft: ReferenceDraft = {
   vehicle_marking: 'DEMO PARCEL',
   allow_unmarked_vehicle: true,
   equipment: ['parcel', 'scanner'],
+  expected_actions: ['carrying_parcel'],
+  prohibited_actions: ['presenting_payment_terminal'],
 };
 
 function layerOf(id: string, disabled: string[] = []) {
@@ -103,5 +105,40 @@ describe('publicationIssues', () => {
 
   it('refuses an expiry date that is not after the effective date', () => {
     expect(publicationIssues(draft, '2026-12-28', '2026-12-28')).toHaveLength(1);
+  });
+});
+
+describe('mergeObservations and draftFromLayers', () => {
+  const good = {
+    uniform_type: 'polo',
+    uniform_colors: ['yellow', 'red'],
+    logo_text: 'DEMO PARCEL',
+    logo_position: 'left_chest',
+    vehicle_type: 'van',
+    vehicle_marking: 'DEMO PARCEL',
+    equipment: ['parcel', 'scanner'],
+    notes: '',
+  };
+
+  it('does not let one wrong reading decide', async () => {
+    const { mergeObservations } = await import('./profile');
+    const wrong = { ...good, uniform_type: 'vest', uniform_colors: ['yellow', 'blue'] };
+    const merged = mergeObservations([good, wrong, good]);
+    expect(merged.uniform_type).toBe('polo');
+    expect(merged.uniform_colors).toEqual(['yellow', 'red']);
+  });
+
+  it('never prefers "not visible" over a visible value', async () => {
+    const { mergeObservations } = await import('./profile');
+    const hidden = { ...good, vehicle_type: 'not_visible', vehicle_marking: 'not_visible' };
+    expect(mergeObservations([hidden, hidden, good]).vehicle_type).toBe('van');
+  });
+
+  it('rebuilds the same draft from the layers it produced', async () => {
+    const { buildLayers, draftFromLayers, draftFromObservation } = await import('./profile');
+    const draft = { ...draftFromObservation(good), allow_unmarked_vehicle: true };
+    const { draft: rebuilt, disabled } = draftFromLayers(buildLayers(draft, new Set(['badge'])));
+    expect(rebuilt).toEqual(draft);
+    expect([...disabled]).toEqual(['badge']);
   });
 });

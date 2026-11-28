@@ -26,7 +26,24 @@ export interface ReferenceDraft {
   /** Allows an unmarked vehicle when the subcontractor is confirmed. */
   allow_unmarked_vehicle: boolean;
   equipment: string[];
+  /** Visible actions that are part of the job. */
+  expected_actions: string[];
+  /** Visible actions the organization states its staff never do. Critical. */
+  prohibited_actions: string[];
 }
+
+/** The closed list of visible actions the citizen app can report. */
+export const KNOWN_ACTIONS = [
+  'carrying_parcel',
+  'handing_over_parcel',
+  'presenting_scanner',
+  'presenting_payment_terminal',
+  'holding_cash',
+  'entering_property',
+] as const;
+
+/** How many versions of a profile are kept. Older ones are removed. */
+export const MAX_VERSIONS = 5;
 
 /** An immutable, dated publication of a profile. */
 export interface ProfileVersion {
@@ -41,6 +58,8 @@ export interface ProfileVersion {
   published_by: string;
   /** How the reference values were obtained before human review. */
   provenance: 'on_device' | 'in_cloud' | 'manual';
+  /** Number of reference photos the values were merged from. */
+  reference_photos?: number;
   layers: Layer[];
 }
 
@@ -55,6 +74,8 @@ export const EMPTY_DRAFT: ReferenceDraft = {
   vehicle_marking: '',
   allow_unmarked_vehicle: false,
   equipment: [],
+  expected_actions: ['carrying_parcel', 'handing_over_parcel', 'presenting_scanner'],
+  prohibited_actions: ['presenting_payment_terminal', 'holding_cash', 'entering_property'],
 };
 
 function visible(value: string): string {
@@ -72,6 +93,8 @@ export function draftFromObservation(observation: ReferenceObservation): Referen
     vehicle_marking: visible(observation.vehicle_marking),
     allow_unmarked_vehicle: false,
     equipment: cleanList(observation.equipment),
+    expected_actions: [...EMPTY_DRAFT.expected_actions],
+    prohibited_actions: [...EMPTY_DRAFT.prohibited_actions],
   };
 }
 
@@ -87,12 +110,6 @@ export function cleanList(values: string[]): string[] {
 export function parseList(text: string): string[] {
   return cleanList(text.split(','));
 }
-
-/** Fixed layers of the delivery profile that do not come from a reference image. */
-const PROTOCOL_REFERENCE = {
-  expected_actions: ['carrying_parcel', 'handing_over_parcel', 'presenting_scanner'],
-  prohibited_actions: ['presenting_payment_terminal', 'holding_cash', 'entering_property'],
-};
 
 export const LAYER_IDS = [
   'uniform',
@@ -171,7 +188,10 @@ export function buildLayers(draft: ReferenceDraft, disabled: ReadonlySet<string>
       valid_status: ['valid'],
       optional: true,
     }),
-    layer('protocol', 'Actions', 'visual', ['actions'], 'critical', PROTOCOL_REFERENCE),
+    layer('protocol', 'Actions', 'visual', ['actions'], 'critical', {
+      expected_actions: draft.expected_actions,
+      prohibited_actions: draft.prohibited_actions,
+    }),
     layer('context', 'Context', 'text', ['service_type'], 'indicative', {
       service_type: ['parcel_delivery'],
     }),
@@ -197,4 +217,79 @@ export function publicationIssues(
 export function isoDate(from: Date, plusDays = 0): string {
   const date = new Date(from.getTime() + plusDays * 86_400_000);
   return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Merges the readings of several reference photos by vote, so that a version never rests
+ * on one photo. Single values: the most frequent visible value. Lists: items reported by
+ * at least 40 % of the photos (never less than one).
+ */
+export function mergeObservations(readings: ReferenceObservation[]): ReferenceObservation {
+  if (readings.length === 0) throw new Error('At least one reading is needed.');
+  const threshold = Math.max(1, Math.ceil(readings.length * 0.4));
+
+  const vote = (pick: (reading: ReferenceObservation) => string): string => {
+    const counts = new Map<string, { value: string; count: number }>();
+    for (const reading of readings) {
+      const value = pick(reading).trim();
+      if (!value || value === NOT_VISIBLE) continue;
+      const key = value.toLowerCase();
+      const entry = counts.get(key) ?? { value, count: 0 };
+      entry.count += 1;
+      counts.set(key, entry);
+    }
+    let best: { value: string; count: number } | undefined;
+    for (const entry of counts.values()) if (!best || entry.count > best.count) best = entry;
+    return best?.value ?? NOT_VISIBLE;
+  };
+
+  const frequent = (pick: (reading: ReferenceObservation) => string[]): string[] => {
+    const counts = new Map<string, number>();
+    for (const reading of readings) {
+      for (const item of cleanList(pick(reading))) counts.set(item, (counts.get(item) ?? 0) + 1);
+    }
+    return [...counts].filter(([, count]) => count >= threshold).map(([item]) => item);
+  };
+
+  return {
+    uniform_type: vote((r) => r.uniform_type),
+    uniform_colors: frequent((r) => r.uniform_colors),
+    logo_text: vote((r) => r.logo_text),
+    logo_position: vote((r) => r.logo_position),
+    vehicle_type: vote((r) => r.vehicle_type),
+    vehicle_marking: vote((r) => r.vehicle_marking),
+    equipment: frequent((r) => r.equipment),
+    notes: readings.map((r) => r.notes).find((note) => note.trim() !== '') ?? '',
+  };
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+}
+
+/** Rebuilds an editable draft from a stored version, to use that version as the base. */
+export function draftFromLayers(layers: Layer[]): { draft: ReferenceDraft; disabled: Set<string> } {
+  const reference = (id: string): Record<string, unknown> =>
+    layers.find((layer) => layer.id === id)?.reference ?? {};
+
+  const uniform = (reference('uniform')['allowed_uniforms'] as Record<string, unknown>[] | undefined)?.[0];
+  const vehicles = (reference('vehicle')['allowed_vehicles'] as Record<string, string>[] | undefined) ?? [];
+  const main = vehicles.find((vehicle) => !vehicle['condition']);
+  const protocol = reference('protocol');
+
+  return {
+    draft: {
+      uniform_type: typeof uniform?.['type'] === 'string' ? uniform['type'] : '',
+      uniform_colors: strings(uniform?.['colors']),
+      logo_text: typeof uniform?.['logo'] === 'string' ? uniform['logo'] : '',
+      logo_position: strings(reference('placement')['logo_position'])[0] ?? '',
+      vehicle_type: main?.['type'] ?? '',
+      vehicle_marking: main?.['marking'] === 'unmarked' ? '' : (main?.['marking'] ?? ''),
+      allow_unmarked_vehicle: vehicles.some((vehicle) => !!vehicle['condition']),
+      equipment: strings(reference('equipment')['allowed_equipment']),
+      expected_actions: strings(protocol['expected_actions']),
+      prohibited_actions: strings(protocol['prohibited_actions']),
+    },
+    disabled: new Set(layers.filter((layer) => !layer.enabled).map((layer) => layer.id)),
+  };
 }

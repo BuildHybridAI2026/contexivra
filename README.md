@@ -15,7 +15,7 @@ Built for the **#BuildHybridAI 2026** hackathon with **Firebase AI Logic Hybrid 
 
 | Folder | What | Status |
 |---|---|---|
-| `console/` | Organization console (Angular, Chrome): reference extraction with on-device Gemini Nano, review, and publication of a profile version | Extraction verified on-device; publication verified on the local emulators |
+| `console/` | Organization console (Angular, Chrome): several reference photos read one by one with on-device Gemini Nano or the cloud model and merged by vote, review of layers and actions, versions (last 5, one applied), settings | Publication and versions verified on the local emulators; multi-photo reading not yet re-run on-device |
 | `android/` | Citizen app (Kotlin, Jetpack Compose): imported video, frames read by Firebase AI Logic hybrid inference and merged by vote, comparison against the published profile | Runs on an Android emulator with the cloud model; on-device inference not tested (no compatible phone) |
 | `backend/` | TypeScript backend | Not started |
 | `tools/demo-video/` | Script that draws the fictional demo videos (Pillow, ffmpeg) | Used to produce the videos bundled in the app |

@@ -71,6 +71,7 @@ const PROMPT = `You describe a reference image supplied by an organization to do
 Report only what is clearly visible about clothing, logos, vehicle, and equipment.
 Never describe or infer anything about the person: no face, body, age, gender, skin, or identity.
 Rules:
+- uniform_type: a "polo" has short sleeves and a collar, with a short buttoned opening at the neck; a "shirt" is buttoned from top to bottom; a "t-shirt" has no collar; a "vest" has no sleeves.
 - uniform_colors: colors of the upper work garment only (polo, shirt, jacket), including its collar and trims, as simple lowercase English color names. Ignore trousers, shoes, and background.
 - logo_text: the text of the logo exactly as written, or "${NOT_VISIBLE}".
 - logo_position: use the wearer's own left and right, not the viewer's. When the person faces the camera, a logo on the right side of the image is on the wearer's left chest.

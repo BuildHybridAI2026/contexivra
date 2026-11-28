@@ -1,18 +1,27 @@
 import { Component, computed, signal } from '@angular/core';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut, type User } from 'firebase/auth';
-import { extractReference, type ExtractionMode, type ExtractionResult } from './extraction';
+import {
+  diagnoseOnDevice,
+  extractReference,
+  type ExtractionMode,
+  type ReferenceObservation,
+} from './extraction';
 import { getServices, type Services } from './firebase';
 import {
   buildLayers,
+  draftFromLayers,
   draftFromObservation,
   EMPTY_DRAFT,
   isoDate,
+  KNOWN_ACTIONS,
+  MAX_VERSIONS,
+  mergeObservations,
   parseList,
   publicationIssues,
   type ProfileVersion,
   type ReferenceDraft,
 } from './profile';
-import { loadPublished, publishVersion } from './profile-store';
+import { applyVersion, listVersions, loadPublished, publishVersion } from './profile-store';
 
 interface ModeOption {
   value: ExtractionMode;
@@ -20,16 +29,38 @@ interface ModeOption {
   detail: string;
 }
 
+type PhotoStatus = 'pending' | 'reading' | 'done' | 'failed';
+
+/** One reference photo and the state of its reading. */
+interface Photo {
+  id: number;
+  file: File;
+  url: string;
+  status: PhotoStatus;
+  observation?: ReferenceObservation;
+  source?: string;
+  durationMs?: number;
+  error?: string;
+}
+
 type TextField =
   'uniform_type' | 'logo_text' | 'logo_position' | 'vehicle_type' | 'vehicle_marking';
 type ListField = 'uniform_colors' | 'equipment';
+type ActionRole = 'expected' | 'prohibited' | 'none';
 
 /** The MVP manages one fictional organization and one role. */
 const ORGANIZATION_ID = 'demo-parcel';
 const PROFILE_ID = 'delivery';
+const MODE_KEY = 'contexivra.mode';
+const MODE_VALUES: ExtractionMode[] = ['only_on_device', 'prefer_on_device', 'only_in_cloud'];
 
 function messageOf(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+function storedMode(): ExtractionMode {
+  const stored = globalThis.localStorage?.getItem(MODE_KEY) as ExtractionMode | null;
+  return stored && MODE_VALUES.includes(stored) ? stored : 'only_on_device';
 }
 
 @Component({
@@ -38,24 +69,25 @@ function messageOf(cause: unknown): string {
   templateUrl: './app.html',
 })
 export class App {
-  protected readonly organizationId = ORGANIZATION_ID;
-  protected readonly profileId = PROFILE_ID;
+  protected readonly organizationName = 'DEMO PARCEL';
+  protected readonly maxVersions = MAX_VERSIONS;
+  protected readonly knownActions = KNOWN_ACTIONS;
 
   protected readonly modes: ModeOption[] = [
     {
       value: 'only_on_device',
-      title: 'On this computer only',
-      detail: 'The image never leaves this browser.',
+      title: 'On-device only',
+      detail: 'Photos never leave this browser. Fails if Chrome cannot run its built-in model.',
     },
     {
       value: 'prefer_on_device',
-      title: 'On this computer, cloud if unavailable',
-      detail: 'Falls back to the cloud model when the local model cannot run.',
+      title: 'Prefer on-device',
+      detail: 'Uses the model built into Chrome, and the cloud model when it cannot run.',
     },
     {
       value: 'only_in_cloud',
       title: 'Cloud only',
-      detail: 'The image is sent to the cloud model.',
+      detail: 'Photos are always sent to the cloud model.',
     },
   ];
 
@@ -84,7 +116,7 @@ export class App {
   protected readonly platformError = signal<string | null>(null);
   protected readonly usingEmulators = signal(false);
   protected readonly user = signal<User | null>(null);
-  protected readonly published = signal<ProfileVersion | null>(null);
+  protected readonly view = signal<'profile' | 'settings'>('profile');
 
   // Sign-in
   protected readonly email = signal('');
@@ -92,34 +124,51 @@ export class App {
   protected readonly signingIn = signal(false);
   protected readonly signInError = signal<string | null>(null);
 
-  // Extraction
-  protected readonly file = signal<File | null>(null);
-  protected readonly previewUrl = signal<string | null>(null);
-  protected readonly mode = signal<ExtractionMode>('only_on_device');
-  protected readonly busy = signal(false);
-  protected readonly download = signal<number | null>(null);
-  protected readonly result = signal<ExtractionResult | null>(null);
-  protected readonly error = signal<string | null>(null);
+  // Settings
+  protected readonly mode = signal<ExtractionMode>(storedMode());
+  protected readonly diagnosis = signal<string | null>(null);
+  protected readonly diagnosing = signal(false);
 
-  // Review and publication
-  protected readonly draft = signal<ReferenceDraft | null>(null);
-  protected readonly provenance = signal<ProfileVersion['provenance']>('manual');
+  // Reference photos
+  private nextPhotoId = 1;
+  protected readonly photos = signal<Photo[]>([]);
+  protected readonly extracting = signal(false);
+  protected readonly download = signal<number | null>(null);
+  protected readonly extractionNote = signal<string | null>(null);
+
+  // Draft
+  protected readonly draft = signal<ReferenceDraft>({ ...EMPTY_DRAFT });
+  /** Fields whose current value was proposed by the model and not edited since. */
+  protected readonly modelFields = signal<ReadonlySet<string>>(new Set());
   protected readonly disabledLayers = signal<ReadonlySet<string>>(new Set());
+  protected readonly baseVersion = signal<number | null>(null);
+  protected readonly dirty = signal(false);
   protected readonly effectiveFrom = signal(isoDate(new Date()));
   protected readonly expiresAt = signal(isoDate(new Date(), 30));
-  protected readonly publishing = signal(false);
-  protected readonly publishError = signal<string | null>(null);
-  protected readonly justPublished = signal<number | null>(null);
 
-  protected readonly layers = computed(() => {
-    const draft = this.draft();
-    return draft ? buildLayers(draft, this.disabledLayers()) : [];
-  });
+  // Versions
+  protected readonly published = signal<ProfileVersion | null>(null);
+  protected readonly versions = signal<ProfileVersion[]>([]);
+  protected readonly saving = signal(false);
+  protected readonly saveError = signal<string | null>(null);
+  protected readonly notice = signal<string | null>(null);
 
-  protected readonly issues = computed(() => {
-    const draft = this.draft();
-    return draft ? publicationIssues(draft, this.effectiveFrom(), this.expiresAt()) : [];
-  });
+  /** While true, nothing else may be started: inference or a write is in progress. */
+  protected readonly busy = computed(() => this.extracting() || this.saving());
+
+  protected readonly layers = computed(() => buildLayers(this.draft(), this.disabledLayers()));
+  protected readonly issues = computed(() =>
+    publicationIssues(this.draft(), this.effectiveFrom(), this.expiresAt()),
+  );
+  protected readonly unread = computed(
+    () => this.photos().filter((photo) => photo.status !== 'done').length,
+  );
+  protected readonly readCount = computed(
+    () => this.photos().filter((photo) => photo.status === 'done').length,
+  );
+  protected readonly nextVersion = computed(
+    () => Math.max(this.published()?.version ?? 0, ...this.versions().map((v) => v.version)) + 1,
+  );
 
   constructor() {
     void this.start();
@@ -130,17 +179,42 @@ export class App {
       const services = await getServices();
       this.services = services;
       this.usingEmulators.set(services.usingEmulators);
-      onAuthStateChanged(services.auth, (user) => this.user.set(user));
-      await this.refreshPublished();
+      onAuthStateChanged(services.auth, (user) => {
+        this.user.set(user);
+        if (user) void this.refresh(true);
+      });
     } catch (cause) {
       this.platformError.set(messageOf(cause));
     }
   }
 
-  private async refreshPublished(): Promise<void> {
+  /** Reloads the applied version and the history. Optionally starts the draft from it. */
+  private async refresh(loadDraft: boolean): Promise<void> {
     if (!this.services) return;
-    this.published.set(await loadPublished(this.services.db, ORGANIZATION_ID, PROFILE_ID));
+    try {
+      const { db } = this.services;
+      const [published, versions] = await Promise.all([
+        loadPublished(db, ORGANIZATION_ID, PROFILE_ID),
+        listVersions(db, ORGANIZATION_ID, PROFILE_ID),
+      ]);
+      this.published.set(published);
+      this.versions.set(versions);
+      if (loadDraft && published && !this.dirty()) this.useAsBase(published);
+    } catch (cause) {
+      this.saveError.set(messageOf(cause));
+    }
   }
+
+  private useAsBase(version: ProfileVersion): void {
+    const { draft, disabled } = draftFromLayers(version.layers);
+    this.draft.set(draft);
+    this.disabledLayers.set(disabled);
+    this.modelFields.set(new Set());
+    this.baseVersion.set(version.version);
+    this.dirty.set(false);
+  }
+
+  // ----- Sign-in
 
   protected async signIn(event: Event): Promise<void> {
     event.preventDefault();
@@ -158,68 +232,168 @@ export class App {
   }
 
   protected async signOutUser(): Promise<void> {
-    if (this.services) await signOut(this.services.auth);
+    if (this.services && !this.busy()) await signOut(this.services.auth);
   }
 
-  protected selectFile(event: Event): void {
-    const next = (event.target as HTMLInputElement).files?.[0] ?? null;
-    const previous = this.previewUrl();
-    if (previous) URL.revokeObjectURL(previous);
-    this.file.set(next);
-    this.previewUrl.set(next ? URL.createObjectURL(next) : null);
-    this.result.set(null);
-    this.error.set(null);
+  // ----- Settings
+
+  protected setMode(mode: ExtractionMode): void {
+    if (this.busy()) return;
+    this.mode.set(mode);
+    globalThis.localStorage?.setItem(MODE_KEY, mode);
   }
 
-  /** Called from the button click: Chrome needs a user gesture to start the on-device model. */
-  protected async extract(): Promise<void> {
-    const file = this.file();
-    if (!file) return;
-    this.busy.set(true);
-    this.error.set(null);
-    this.result.set(null);
-    this.download.set(null);
+  protected async diagnose(): Promise<void> {
+    this.diagnosing.set(true);
     try {
-      const extraction = await extractReference(file, this.mode(), (progress) =>
-        this.download.set(progress),
-      );
-      this.result.set(extraction);
-      this.draft.set(draftFromObservation(extraction.observation));
-      this.provenance.set(extraction.inferenceSource ?? 'manual');
-      this.justPublished.set(null);
-    } catch (cause) {
-      this.error.set(messageOf(cause));
+      this.diagnosis.set(await diagnoseOnDevice());
     } finally {
-      this.busy.set(false);
-      this.download.set(null);
+      this.diagnosing.set(false);
     }
   }
 
-  /** Lets the administrator type the reference by hand when no analysis is available. */
-  protected startManually(): void {
-    this.draft.set({ ...EMPTY_DRAFT });
-    this.provenance.set('manual');
-    this.result.set(null);
-    this.justPublished.set(null);
+  // ----- Reference photos
+
+  protected addPhotos(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const added = [...(input.files ?? [])]
+      .filter((file) => file.type === 'image/png' || file.type === 'image/jpeg')
+      .map<Photo>((file) => ({
+        id: this.nextPhotoId++,
+        file,
+        url: URL.createObjectURL(file),
+        status: 'pending',
+      }));
+    this.photos.update((photos) => [...photos, ...added]);
+    input.value = '';
+  }
+
+  protected removePhoto(photo: Photo): void {
+    if (this.busy()) return;
+    URL.revokeObjectURL(photo.url);
+    this.photos.update((photos) => photos.filter((item) => item.id !== photo.id));
+  }
+
+  private patchPhoto(id: number, change: Partial<Photo>): void {
+    this.photos.update((photos) =>
+      photos.map((photo) => (photo.id === id ? { ...photo, ...change } : photo)),
+    );
+  }
+
+  /**
+   * Reads the photos one after the other, then merges all readings into the draft.
+   * Called from a click: Chrome needs a user gesture to start the on-device model.
+   */
+  protected async extractAll(): Promise<void> {
+    if (this.busy()) return;
+    this.extracting.set(true);
+    this.extractionNote.set(null);
+    this.notice.set(null);
+    try {
+      for (const photo of this.photos().filter((item) => item.status !== 'done')) {
+        this.patchPhoto(photo.id, { status: 'reading', error: undefined });
+        try {
+          const reading = await extractReference(photo.file, this.mode(), (progress) =>
+            this.download.set(progress),
+          );
+          this.patchPhoto(photo.id, {
+            status: 'done',
+            observation: reading.observation,
+            source: reading.inferenceSource,
+            durationMs: reading.durationMs,
+          });
+        } catch (cause) {
+          this.patchPhoto(photo.id, { status: 'failed', error: messageOf(cause) });
+        } finally {
+          this.download.set(null);
+        }
+      }
+      this.mergeReadings();
+    } finally {
+      this.extracting.set(false);
+    }
+  }
+
+  private mergeReadings(): void {
+    const readings = this.photos()
+      .filter((photo) => photo.status === 'done' && photo.observation)
+      .map((photo) => photo.observation as ReferenceObservation);
+    if (readings.length === 0) {
+      this.extractionNote.set('No photo could be read. The values below were not changed.');
+      return;
+    }
+    const proposed = draftFromObservation(mergeObservations(readings));
+    const current = this.draft();
+    // The protocol and the subcontractor rule are decisions of the organization, not readings.
+    this.draft.set({
+      ...proposed,
+      allow_unmarked_vehicle: current.allow_unmarked_vehicle,
+      expected_actions: current.expected_actions,
+      prohibited_actions: current.prohibited_actions,
+    });
+    this.modelFields.set(
+      new Set([
+        'uniform_type',
+        'uniform_colors',
+        'logo_text',
+        'logo_position',
+        'vehicle_type',
+        'vehicle_marking',
+        'equipment',
+      ]),
+    );
+    this.dirty.set(true);
+    this.extractionNote.set(
+      `Values merged from ${readings.length} photo${readings.length > 1 ? 's' : ''}. Review them before publishing.`,
+    );
+  }
+
+  // ----- Draft editing
+
+  private edit(field: string, change: Partial<ReferenceDraft>): void {
+    this.draft.update((draft) => ({ ...draft, ...change }));
+    this.modelFields.update((fields) => {
+      const next = new Set(fields);
+      next.delete(field);
+      return next;
+    });
+    this.dirty.set(true);
+    this.notice.set(null);
   }
 
   protected setText(field: TextField, event: Event): void {
     const value = (event.target as HTMLInputElement | HTMLSelectElement).value.trim();
-    this.updateDraft({ [field]: value });
+    this.edit(field, { [field]: value });
   }
 
   protected setList(field: ListField, event: Event): void {
-    this.updateDraft({ [field]: parseList((event.target as HTMLInputElement).value) });
+    this.edit(field, { [field]: parseList((event.target as HTMLInputElement).value) });
   }
 
   protected setAllowUnmarked(event: Event): void {
-    this.updateDraft({ allow_unmarked_vehicle: (event.target as HTMLInputElement).checked });
+    this.edit('allow_unmarked_vehicle', {
+      allow_unmarked_vehicle: (event.target as HTMLInputElement).checked,
+    });
   }
 
-  private updateDraft(change: Partial<ReferenceDraft>): void {
+  protected actionRole(action: string): ActionRole {
     const draft = this.draft();
-    if (draft) this.draft.set({ ...draft, ...change });
-    this.justPublished.set(null);
+    if (draft.prohibited_actions.includes(action)) return 'prohibited';
+    return draft.expected_actions.includes(action) ? 'expected' : 'none';
+  }
+
+  protected setActionRole(action: string, event: Event): void {
+    const role = (event.target as HTMLSelectElement).value as ActionRole;
+    const draft = this.draft();
+    const without = (list: string[]) => list.filter((item) => item !== action);
+    this.edit('actions', {
+      expected_actions:
+        role === 'expected' ? [...without(draft.expected_actions), action] : without(draft.expected_actions),
+      prohibited_actions:
+        role === 'prohibited'
+          ? [...without(draft.prohibited_actions), action]
+          : without(draft.prohibited_actions),
+    });
   }
 
   protected toggleLayer(id: string, event: Event): void {
@@ -227,18 +401,41 @@ export class App {
     if ((event.target as HTMLInputElement).checked) disabled.delete(id);
     else disabled.add(id);
     this.disabledLayers.set(disabled);
-    this.justPublished.set(null);
+    this.dirty.set(true);
+    this.notice.set(null);
   }
 
   protected setDate(target: 'effectiveFrom' | 'expiresAt', event: Event): void {
     this[target].set((event.target as HTMLInputElement).value);
   }
 
+  protected discard(): void {
+    if (this.busy()) return;
+    const published = this.published();
+    if (published) this.useAsBase(published);
+    else {
+      this.draft.set({ ...EMPTY_DRAFT });
+      this.disabledLayers.set(new Set());
+      this.modelFields.set(new Set());
+      this.dirty.set(false);
+    }
+  }
+
+  // ----- Versions
+
+  private provenance(): ProfileVersion['provenance'] {
+    const sources = this.photos()
+      .filter((photo) => photo.status === 'done')
+      .map((photo) => photo.source);
+    if (sources.length === 0 || this.modelFields().size === 0) return 'manual';
+    return sources.every((source) => source === 'on_device') ? 'on_device' : 'in_cloud';
+  }
+
   protected async publish(): Promise<void> {
     const user = this.user();
-    if (!this.services || !user || !this.draft() || this.issues().length > 0) return;
-    this.publishing.set(true);
-    this.publishError.set(null);
+    if (!this.services || !user || this.busy() || this.issues().length > 0) return;
+    this.saving.set(true);
+    this.saveError.set(null);
     try {
       const version = await publishVersion(this.services.db, {
         organizationId: ORGANIZATION_ID,
@@ -248,33 +445,77 @@ export class App {
         expiresAt: this.expiresAt(),
         publishedBy: user.uid,
         provenance: this.provenance(),
+        referencePhotos: this.readCount(),
       });
-      this.published.set(version);
-      this.justPublished.set(version.version);
+      this.baseVersion.set(version.version);
+      this.dirty.set(false);
+      this.notice.set(`Version ${version.version} is published and applied.`);
+      await this.refresh(false);
     } catch (cause) {
-      this.publishError.set(messageOf(cause));
+      this.saveError.set(messageOf(cause));
     } finally {
-      this.publishing.set(false);
+      this.saving.set(false);
     }
   }
 
+  /** Makes a stored version the applied one, and the base of the draft. */
+  protected async apply(version: ProfileVersion): Promise<void> {
+    if (!this.services || this.busy()) return;
+    this.saving.set(true);
+    this.saveError.set(null);
+    try {
+      const applied = await applyVersion(
+        this.services.db,
+        ORGANIZATION_ID,
+        PROFILE_ID,
+        version.version,
+      );
+      this.useAsBase(applied);
+      this.notice.set(`Version ${applied.version} is applied. New edits start from it.`);
+      await this.refresh(false);
+    } catch (cause) {
+      this.saveError.set(messageOf(cause));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  // ----- Display helpers
+
   protected sourceLabel(source: string | undefined): string {
-    if (source === 'on_device') return 'On-device (Gemini Nano in Chrome)';
-    if (source === 'in_cloud') return 'Cloud model';
-    if (source === 'manual') return 'Typed by hand';
-    return 'Source not reported by the SDK';
+    if (source === 'on_device') return 'on-device';
+    if (source === 'in_cloud') return 'cloud';
+    if (source === 'manual') return 'manual';
+    return 'source not reported';
+  }
+
+  protected statusLabel(photo: Photo): string {
+    switch (photo.status) {
+      case 'pending':
+        return 'Waiting';
+      case 'reading':
+        return 'Reading…';
+      case 'done':
+        return `Read ${this.sourceLabel(photo.source)}, ${((photo.durationMs ?? 0) / 1000).toFixed(1)} s`;
+      case 'failed':
+        return 'Failed';
+    }
+  }
+
+  protected fromModel(field: string): boolean {
+    return this.modelFields().has(field);
+  }
+
+  protected layerEnabled(id: string): boolean {
+    return !this.disabledLayers().has(id);
   }
 
   protected label(value: string): string {
     return value.replaceAll('_', ' ');
   }
 
-  protected enabledCount(version: ProfileVersion): number {
-    return version.layers.filter((layer) => layer.enabled).length;
-  }
-
-  protected seconds(durationMs: number): string {
-    return (durationMs / 1000).toFixed(1);
+  protected day(iso: string): string {
+    return iso.slice(0, 10);
   }
 
   protected percent(progress: number): number {
