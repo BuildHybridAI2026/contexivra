@@ -16,6 +16,8 @@ import com.contexivra.citizen.data.ProfileRepository
 import com.contexivra.citizen.engine.Assessment
 import com.contexivra.citizen.engine.MergedObservation
 import com.contexivra.citizen.engine.SemanticVerdict
+import com.contexivra.citizen.engine.Outcome
+import com.contexivra.citizen.engine.adviceFor
 import com.contexivra.citizen.engine.assess
 import com.contexivra.citizen.engine.mergeObservations
 import com.contexivra.citizen.engine.selectProfile
@@ -44,6 +46,10 @@ data class CheckResult(
     /** True when the model's comparison of meanings was used, false for rules only. */
     val semantic: Boolean,
     val durationMs: Long,
+    /** What the citizen should do next, in one or two sentences. */
+    val advice: String,
+    /** True when the advice was written by the model, false when it comes from rules. */
+    val adviceFromModel: Boolean = false,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -192,15 +198,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: Exception) {
                 emptyMap() // The rule-based comparison stands on its own.
             }
-            result = CheckResult(
+            val assessment = reference?.let { assess(it, merged.observation, Statement(), today, semantic) }
+            val base = CheckResult(
                 merged = merged,
-                assessment = reference?.let { assess(it, merged.observation, Statement(), today, semantic) },
+                assessment = assessment,
                 profile = reference,
                 onDeviceCalls = onDevice,
                 cloudCalls = cloud,
                 semantic = semantic.isNotEmpty(),
                 durationMs = SystemClock.elapsedRealtime() - started,
+                advice = adviceFor(assessment?.outcome, reference?.organizationName),
             )
+            result = base
+            phase = Phase.DONE
+
+            // The result is shown at once; the model's wording of the advice replaces the
+            // rule-based one when it arrives. A critical discrepancy keeps the fixed warning.
+            if (reference != null && assessment != null && assessment.outcome != Outcome.CRITICAL_DISCREPANCY) {
+                try {
+                    val (advice, _) = reader.advise(assessment.outcome, reference.organizationName, assessment.results)
+                    if (advice != null && result === base) result = base.copy(advice = advice, adviceFromModel = true)
+                } catch (e: Exception) {
+                    // The rule-based advice stays.
+                }
+            }
+            return@launch
             phase = Phase.DONE
         }
     }

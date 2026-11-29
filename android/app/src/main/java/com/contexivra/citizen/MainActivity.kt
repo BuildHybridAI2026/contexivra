@@ -343,9 +343,10 @@ private fun ResultSheet(result: CheckResult, onDismiss: () -> Unit) {
             else -> 4
         }
     }
+    var details by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         // Opaque so that text stays readable; no scrim, so the video stays visible above.
         containerColor = Color.White,
         contentColor = Color(0xFF14181F),
@@ -355,48 +356,58 @@ private fun ResultSheet(result: CheckResult, onDismiss: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+                .padding(start = 22.dp, end = 22.dp, bottom = 28.dp),
         ) {
+            // First: two or three words, then one piece of advice. Everything else on demand.
             Text(
-                assessment?.outcome?.message ?: "No published reference matches",
+                assessment?.outcome?.label ?: "Unknown organization",
                 color = assessment?.let { outcomeColor(it.outcome) } ?: Warn,
                 fontWeight = FontWeight.Bold,
-                fontSize = 19.sp,
+                fontSize = 24.sp,
             )
-            Text(
-                if (profile != null) {
-                    "Compared with ${profile.organizationName} · ${profile.profileName}. " +
-                        "This compares visible cues. It does not identify or judge the person."
-                } else {
-                    "No logo or vehicle marking read in this video belongs to an organization that " +
-                        "published a reference. Confirm with the organization the person claims to work for."
-                },
-                color = Color(0xFF5D6675),
-                fontSize = 12.sp,
-                modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ordered.forEach { layer ->
-                    Row(
-                        Modifier.border(1.dp, Color(0xFFE2E5EA), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor(layer.status)))
-                        Spacer(Modifier.width(6.dp))
-                        Text(layer.label, fontSize = 12.sp)
+            Spacer(Modifier.height(8.dp))
+            Text(result.advice, fontSize = 15.sp, lineHeight = 22.sp)
+            Spacer(Modifier.height(14.dp))
+            TextButton(onClick = { details = !details }, modifier = Modifier.align(Alignment.End)) {
+                Text(if (details) "Hide details" else "Details")
+            }
+
+            if (details) {
+                Text(
+                    if (profile != null) {
+                        "Compared with ${profile.organizationName} · ${profile.profileName}. " +
+                            "This compares visible cues. It does not identify or judge the person."
+                    } else {
+                        "No reference was used for this video."
+                    },
+                    color = Color(0xFF5D6675),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ordered.forEach { layer ->
+                        Row(
+                            Modifier.border(1.dp, Color(0xFFE2E5EA), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor(layer.status)))
+                            Spacer(Modifier.width(6.dp))
+                            Text(layer.label, fontSize = 12.sp)
+                        }
                     }
                 }
-            }
-            if (ordered.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                Text("Details", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                if (ordered.isNotEmpty()) Spacer(Modifier.height(10.dp))
                 ordered.forEach { LayerRow(it) }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    footer(result) + if (result.adviceFromModel) " · advice written by the model" else " · advice from fixed rules",
+                    color = Color(0xFF5D6675),
+                    fontSize = 11.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("What was read from the video", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text(summary(result.merged.observation), color = Color(0xFF5D6675), fontSize = 11.sp)
             }
-            Spacer(Modifier.height(10.dp))
-            Text(footer(result), color = Color(0xFF5D6675), fontSize = 11.sp)
-            Spacer(Modifier.height(10.dp))
-            Text("What was read from the video", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-            Text(summary(result.merged.observation), color = Color(0xFF5D6675), fontSize = 11.sp)
         }
     }
 }

@@ -87,3 +87,27 @@ fun parseMatch(text: String, allowedIds: Set<String>): Map<String, SemanticVerdi
         id to SemanticVerdict(status, reason.take(240))
     }.toMap()
 }
+
+/**
+ * Text-only prompt asking the model to turn the layer results into one piece of practical
+ * advice. The model sees results and reasons only: no image, nothing about the person.
+ */
+fun buildAdvicePrompt(outcome: Outcome, organization: String, results: List<LayerResult>): String {
+    val lines = results.filter { it.status != LayerStatus.NOT_APPLICABLE }
+        .joinToString("\n") { "- ${it.label}: ${it.status} (${it.reason})" }
+    return """
+A member of the public filmed someone at their door who claims to work for "$organization". An app compared what is visible (clothing, vehicle, equipment, actions) with what "$organization" published.
+Overall result: ${outcome.message}.
+Per cue:
+$lines
+Write advice for this member of the public, in at most two short sentences and under 45 words.
+Say how far the visible cues can be relied on, then one or two concrete things to do: a question to ask the person, or checking with the organization through its official website or phone number found online.
+Mention the cue that differs, if any. Never say the person is genuine or fake, never mention identity, appearance, or the person's body. Plain text only, no list, no quotation marks.
+""".trim()
+}
+
+/** Keeps the model's advice only if it is short plain text; otherwise the rule-based advice stands. */
+fun cleanAdvice(text: String?): String? {
+    val advice = text?.trim()?.removeSurrounding("\"")?.replace(Regex("\\s+"), " ").orEmpty()
+    return advice.takeIf { it.length in 20..320 && !it.contains('{') && !it.contains("```") }
+}

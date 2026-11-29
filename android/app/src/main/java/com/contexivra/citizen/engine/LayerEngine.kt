@@ -16,13 +16,41 @@ data class LayerResult(
     val reason: String,
 )
 
-/** A statement about the cues, never about the person. */
-enum class Outcome(val message: String) {
-    CRITICAL_DISCREPANCY("Significant discrepancy: confirm with the organization"),
-    INSUFFICIENT_INFORMATION("Insufficient information"),
-    ADDITIONAL_CONFIRMATION("Additional confirmation advised"),
-    CONSISTENT("Consistent cues: identity not confirmed"),
-    STALE_REFERENCE("The reference profile is out of date: confirm with the organization"),
+/**
+ * A statement about the cues, never about the person.
+ * [label] is the two or three words shown first; [message] is the full statement.
+ */
+enum class Outcome(val label: String, val message: String) {
+    CRITICAL_DISCREPANCY("Do not proceed", "Significant discrepancy: confirm with the organization"),
+    INSUFFICIENT_INFORMATION("Not enough to tell", "Insufficient information"),
+    ADDITIONAL_CONFIRMATION("Check further", "Additional confirmation advised"),
+    CONSISTENT("Looks consistent", "Consistent cues: identity not confirmed"),
+    STALE_REFERENCE("Reference out of date", "The reference profile is out of date: confirm with the organization"),
+}
+
+/** Advice written by rule: always available, and the only one used for a critical discrepancy. */
+fun adviceFor(outcome: Outcome?, organization: String?): String {
+    val name = organization ?: "the organization"
+    return when (outcome) {
+        Outcome.CONSISTENT ->
+            "What is visible matches what $name published. That does not prove who the person is: " +
+                "if anything feels off, ask for an order number you can check."
+        Outcome.ADDITIONAL_CONFIRMATION ->
+            "Some cues differ from what $name published. Ask who sent them and why, and check with " +
+                "$name through its official website or phone number before going further."
+        Outcome.CRITICAL_DISCREPANCY ->
+            "$name states its staff never do this. Do not pay or hand anything over, and contact " +
+                "$name through its official website or phone number."
+        Outcome.INSUFFICIENT_INFORMATION ->
+            "Too little was visible to compare. Try a video showing the uniform and vehicle clearly, " +
+                "or ask for a reference you can verify with $name."
+        Outcome.STALE_REFERENCE ->
+            "The reference published by $name has expired, so this comparison is not reliable. " +
+                "Check with $name directly."
+        null ->
+            "No logo or marking in this video belongs to an organization that published a reference. " +
+                "Ask who they work for, then look up that organization's official contact online."
+    }
 }
 
 data class Assessment(

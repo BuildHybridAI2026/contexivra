@@ -70,6 +70,24 @@
       <div class="backdrop" (click)="menuOpen.set(false)"></div>
     }
 
+    <nav class="subnav" aria-label="Section">
+      @if (view() === 'settings') {
+        <button type="button" (click)="scrollTo('organization')">Organization</button>
+        <button type="button" (click)="scrollTo('inference')">Inference</button>
+        <button type="button" (click)="scrollTo('access')">Access</button>
+      } @else {
+        <button type="button" [class.on]="view() === 'references'" [disabled]="busy()" (click)="go('references')">All references</button>
+        @for (head of profiles(); track head.id) {
+          <button type="button" [class.on]="view() === 'editor' && current()?.id === head.id" [disabled]="busy()" (click)="openReference(head)">
+            {{ head.name }}
+            @if (head.applied_version > 0) {
+              <span class="badge">v{{ head.applied_version }}</span>
+            }
+          </button>
+        }
+      }
+    </nav>
+
     <main class="page" [attr.aria-busy]="busy()">
       @switch (view()) {
         @case ('references') {
@@ -112,7 +130,7 @@
             </div>
           </div>
 
-          <form class="card section" (submit)="saveOrganization($event)">
+          <form class="card section" id="organization" (submit)="saveOrganization($event)">
             <h2>Organization</h2>
             <label for="org-name">Name shown to citizens</label>
             <div class="inline">
@@ -124,7 +142,7 @@
             }
           </form>
 
-          <section class="card section">
+          <section class="card section" id="inference">
             <h2>Inference</h2>
             @for (option of modes; track option.value) {
               <label class="choice">
@@ -145,7 +163,7 @@
             }
           </section>
 
-          <section class="card section">
+          <section class="card section" id="access">
             <h2>Access</h2>
             <p>Signed in as <strong>{{ user()?.email }}</strong>, administrator of {{ organizationName() }}.</p>
             <p class="muted small">Only administrators can publish or apply a version. Citizens' apps read applied versions and nothing else.</p>
@@ -154,8 +172,6 @@
         }
 
         @case ('editor') {
-          <button type="button" class="link back" [disabled]="busy()" (click)="go('references')">← All references</button>
-
           <section class="card head">
             <div class="head-row">
               <div>

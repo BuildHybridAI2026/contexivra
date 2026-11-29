@@ -4,7 +4,11 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import com.contexivra.citizen.BuildConfig
 import com.contexivra.citizen.Mode
+import com.contexivra.citizen.engine.LayerResult
+import com.contexivra.citizen.engine.Outcome
 import com.contexivra.citizen.engine.SemanticVerdict
+import com.contexivra.citizen.engine.buildAdvicePrompt
+import com.contexivra.citizen.engine.cleanAdvice
 import com.contexivra.citizen.engine.buildMatchPrompt
 import com.contexivra.citizen.engine.parseMatch
 import com.contexivra.citizen.engine.semanticLayers
@@ -86,6 +90,12 @@ class ClaimReader(mode: Mode) {
         if (layers.isEmpty()) return emptyMap<String, SemanticVerdict>() to Source.UNREPORTED
         val response = model.generateContent(buildMatchPrompt(profile, observation))
         return parseMatch(response.text.orEmpty(), layers.map { it.id }.toSet()) to source(response)
+    }
+
+    /** One piece of practical advice from the layer results, or null if the answer is unusable. */
+    suspend fun advise(outcome: Outcome, organization: String, results: List<LayerResult>): Pair<String?, Source> {
+        val response = model.generateContent(buildAdvicePrompt(outcome, organization, results))
+        return cleanAdvice(response.text) to source(response)
     }
 
     private fun source(response: GenerateContentResponse): Source = when (response.inferenceSource) {

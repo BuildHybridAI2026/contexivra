@@ -67,6 +67,11 @@ input[type='text'], input[type='email'], input[type='password'], input[type='dat
 .burger span { display: block; width: 18px; height: 2px; background: #fff; margin: 3px 0; }
 .backdrop { display: none; }
 
+.subnav { position: sticky; top: 56px; z-index: 20; display: flex; gap: 4px; align-items: center; background: #fff; border-bottom: 1px solid var(--line); box-shadow: 0 1px 4px #0000000d; padding: 0 20px; overflow-x: auto; white-space: nowrap; }
+.subnav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 12px 10px 10px; color: var(--muted); flex: none; }
+.subnav button.on { color: var(--ink); border-bottom-color: var(--brand); font-weight: 600; }
+.subnav .badge { font-size: 11px; background: #eef1f6; border-radius: 99px; padding: 1px 7px; margin-left: 4px; color: var(--muted); font-weight: 500; }
+.section { scroll-margin-top: 120px; }
 .page { max-width: 1320px; margin: 0 auto; padding: 28px 24px 56px; display: grid; gap: 16px; }
 .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; min-width: 0; }
 .title h1 { font-size: 22px; }

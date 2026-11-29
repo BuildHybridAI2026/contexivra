@@ -234,6 +234,10 @@ export class App {
     if (view === 'references') void this.loadOrganization();
   }
 
+  protected scrollTo(id: string): void {
+    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   // ----- Sign-in
 
   protected async signIn(event: Event): Promise<void> {
@@ -343,6 +347,7 @@ export class App {
       ]);
       this.published.set(published);
       this.versions.set(versions);
+      this.profiles.set(await listProfiles(db, ORGANIZATION_ID));
       if (loadDraft && published && !this.dirty()) this.useAsBase(published);
     } catch (cause) {
       this.saveError.set(messageOf(cause));
