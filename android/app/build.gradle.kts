@@ -18,8 +18,9 @@ val localProperties = Properties().apply {
 val emulatorHost: String = ((findProperty("contexivra.emulatorHost") as String?)
     ?: localProperties.getProperty("contexivra.emulatorHost", "10.0.2.2")).trim()
 
-// Release builds only: an App Check debug token registered in the Firebase console, so that
-// an APK shared with judges can call the cloud model without the Play Store. Never committed.
+// An App Check debug token registered in the Firebase console, so that any install (a
+// developer's phone, the APK shared with judges) can call the cloud model without the Play
+// Store and without registering each device. Never committed.
 val appCheckDebugToken: String = localProperties.getProperty("contexivra.appCheckDebugToken", "").trim()
 
 android {
@@ -38,7 +39,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "EMULATOR_HOST", "\"\"")
-        buildConfigField("String", "APP_CHECK_DEBUG_TOKEN", "\"\"")
+        buildConfigField("String", "APP_CHECK_DEBUG_TOKEN", "\"$appCheckDebugToken\"")
         buildConfigField("String", "CLOUD_MODEL", "\"gemini-3.5-flash-lite\"")
     }
 
@@ -49,7 +50,6 @@ android {
         }
         // Deployed environment: the real Firebase project.
         release {
-            buildConfigField("String", "APP_CHECK_DEBUG_TOKEN", "\"$appCheckDebugToken\"")
             // Signed with the debug key so that the APK installs without a private keystore.
             // Not suitable for a store release.
             signingConfig = signingConfigs.getByName("debug")
