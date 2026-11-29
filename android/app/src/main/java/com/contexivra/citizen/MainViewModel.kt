@@ -207,7 +207,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 cloudCalls = cloud,
                 semantic = semantic.isNotEmpty(),
                 durationMs = SystemClock.elapsedRealtime() - started,
-                advice = adviceFor(assessment?.outcome, reference?.organizationName),
+                advice = adviceFor(assessment?.outcome, reference?.organizationName, assessment?.results.orEmpty()),
             )
             result = base
             phase = Phase.DONE

@@ -102,7 +102,7 @@ Per cue:
 $lines
 Write advice for this member of the public, in at most two short sentences and under 45 words.
 Say how far the visible cues can be relied on, then one or two concrete things to do: a question to ask the person, or checking with the organization through its official website or phone number found online.
-Mention the cue that differs, if any. Never say the person is genuine or fake, never mention identity, appearance, or the person's body. Plain text only, no list, no quotation marks.
+Mention the cue that differs, if any. Do not suggest asking for an identity card or any identity document: suggest an order or delivery number instead. Never say the person is genuine or fake, never mention identity, appearance, or the person's body. Plain text only, no list, no quotation marks.
 """.trim()
 }
 

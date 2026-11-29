@@ -3,6 +3,7 @@ package com.contexivra.citizen
 import com.contexivra.citizen.engine.LayerStatus
 import com.contexivra.citizen.engine.Outcome
 import com.contexivra.citizen.engine.SemanticVerdict
+import com.contexivra.citizen.engine.adviceFor
 import com.contexivra.citizen.engine.assess
 import com.contexivra.citizen.engine.selectProfile
 import com.contexivra.citizen.model.NOT_VISIBLE
@@ -147,6 +148,12 @@ class LayerEngineTest {
         // Nothing readable, or an unknown brand: no reference is chosen.
         assertEquals(null, selectProfile(all, conforming.copy(logoText = NOT_VISIBLE, vehicleMarking = "unmarked"), today))
         assertEquals(null, selectProfile(all, conforming.copy(logoText = "ACME", vehicleMarking = "ACME"), today))
+    }
+
+    @Test fun criticalAdviceSaysWhatWasSeen() {
+        val result = assess(profile(), conforming.copy(actions = listOf("presenting_payment_terminal")), delivery, today)
+        val advice = adviceFor(result.outcome, "Demo Parcel", result.results)
+        assertEquals(true, advice.startsWith("Seen: presenting payment terminal. Demo Parcel states"))
     }
 
     @Test fun optionalBadgeDoesNotLowerCoverage() =

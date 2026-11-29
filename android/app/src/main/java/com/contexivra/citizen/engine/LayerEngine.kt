@@ -29,7 +29,7 @@ enum class Outcome(val label: String, val message: String) {
 }
 
 /** Advice written by rule: always available, and the only one used for a critical discrepancy. */
-fun adviceFor(outcome: Outcome?, organization: String?): String {
+fun adviceFor(outcome: Outcome?, organization: String?, results: List<LayerResult> = emptyList()): String {
     val name = organization ?: "the organization"
     return when (outcome) {
         Outcome.CONSISTENT ->
@@ -38,9 +38,13 @@ fun adviceFor(outcome: Outcome?, organization: String?): String {
         Outcome.ADDITIONAL_CONFIRMATION ->
             "Some cues differ from what $name published. Ask who sent them and why, and check with " +
                 "$name through its official website or phone number before going further."
-        Outcome.CRITICAL_DISCREPANCY ->
-            "$name states its staff never do this. Do not pay or hand anything over, and contact " +
-                "$name through its official website or phone number."
+        Outcome.CRITICAL_DISCREPANCY -> {
+            // Says what was seen, taken from the critical layer: "Seen: presenting payment terminal."
+            val seen = results.firstOrNull { it.critical && it.status == LayerStatus.MISMATCH }
+                ?.reason?.substringBefore(". ")?.plus(". ").orEmpty()
+            seen + "$name states its staff never do this. Do not pay or hand anything over, and " +
+                "contact $name through its official website or phone number."
+        }
         Outcome.INSUFFICIENT_INFORMATION ->
             "Too little was visible to compare. Try a video showing the uniform and vehicle clearly, " +
                 "or ask for a reference you can verify with $name."
