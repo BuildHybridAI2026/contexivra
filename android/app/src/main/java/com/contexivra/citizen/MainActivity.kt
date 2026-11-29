@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -346,6 +347,8 @@ private fun ResultSheet(result: CheckResult, onDismiss: () -> Unit) {
     var details by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        // Never under the status bar or over the app's top bar, even with all details open.
+        modifier = Modifier.statusBarsPadding().padding(top = 56.dp),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         // Opaque so that text stays readable; no scrim, so the video stays visible above.
         containerColor = Color.White,

@@ -13,7 +13,10 @@ val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
-val emulatorHost: String = localProperties.getProperty("contexivra.emulatorHost", "10.0.2.2").trim()
+// A phone connected by USB reaches them through "adb reverse": build with
+// -Pcontexivra.emulatorHost=localhost, which takes precedence over local.properties.
+val emulatorHost: String = ((findProperty("contexivra.emulatorHost") as String?)
+    ?: localProperties.getProperty("contexivra.emulatorHost", "10.0.2.2")).trim()
 
 // Release builds only: an App Check debug token registered in the Firebase console, so that
 // an APK shared with judges can call the cloud model without the Play Store. Never committed.
