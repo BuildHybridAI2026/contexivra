@@ -51,14 +51,14 @@
         <span></span><span></span><span></span>
       </button>
       <nav id="menu" class="menu" [class.open]="menuOpen()" aria-label="Main">
-        <button type="button" [class.on]="view() === 'profile'" [disabled]="busy()" (click)="go('profile')">
-          Reference profile
+        <button type="button" [class.on]="view() !== 'settings'" [disabled]="busy()" (click)="go('references')">
+          References
         </button>
         <button type="button" [class.on]="view() === 'settings'" [disabled]="busy()" (click)="go('settings')">
           Settings
         </button>
         <span class="account">
-          {{ organizationName }}
+          {{ organizationName() }}
           <small>{{ user()?.email }}</small>
           @if (usingEmulators()) {
             <small class="tag">Local emulators</small>
@@ -70,306 +70,330 @@
       <div class="backdrop" (click)="menuOpen.set(false)"></div>
     }
 
-    @if (view() === 'settings') {
-      <main class="main settings">
-        <header class="bar">
-          <div>
-            <h1>Settings</h1>
-            <span class="muted">How and where reference photos are read</span>
+    <main class="page" [attr.aria-busy]="busy()">
+      @switch (view()) {
+        @case ('references') {
+          <div class="title">
+            <div>
+              <h1>References</h1>
+              <p class="muted">One reference per job role of {{ organizationName() }}. Citizens' apps compare a video with the applied version of the matching reference.</p>
+            </div>
           </div>
-        </header>
-        <section class="panel">
-          <h2>Inference</h2>
-          @for (option of modes; track option.value) {
-            <label class="choice">
-              <input
-                type="radio"
-                name="mode"
-                [checked]="mode() === option.value"
-                (change)="setMode(option.value)"
-              />
-              <span>
-                <strong>{{ option.title }}</strong>
-                <small>{{ option.detail }}</small>
-              </span>
-            </label>
-          }
-          <button type="button" (click)="diagnose()" [disabled]="diagnosing()">
-            {{ diagnosing() ? 'Checking…' : 'Check the on-device model' }}
-          </button>
-          @if (diagnosis(); as text) {
-            <p class="muted small">{{ text }}</p>
-          }
-        </section>
-        <section class="panel">
-          <h2>Access</h2>
-          <p>
-            Signed in as <strong>{{ user()?.email }}</strong>, administrator of {{ organizationName }}.
-          </p>
-          <p class="muted small">
-            Only administrators can publish or apply a version. Citizens' apps read the applied
-            version and nothing else.
-          </p>
-          <button type="button" (click)="signOutUser()">Sign out</button>
-        </section>
-      </main>
-    } @else {
-      <main class="main" [attr.aria-busy]="busy()">
-        <header class="bar">
-          <div>
-            <h1>Delivery worker</h1>
-            <span class="muted">
-              @if (baseVersion(); as base) {
-                {{ dirty() ? 'Draft based on version ' + base + ' · unsaved changes' : 'Version ' + base + ', no changes' }}
-              } @else {
-                New profile, nothing published yet
-              }
-            </span>
-          </div>
-          <div class="actions-top">
-            <span class="pill">{{ mode() === 'only_on_device' ? 'On-device only' : mode() === 'only_in_cloud' ? 'Cloud only' : 'Prefer on-device' }}</span>
-            <button type="button" [disabled]="busy() || !dirty()" (click)="discard()">Discard</button>
-            <button class="primary" type="button" [disabled]="busy() || issues().length > 0" (click)="publish()">
-              {{ saving() ? 'Saving…' : 'Publish version ' + nextVersion() }}
-            </button>
-          </div>
-        </header>
 
-        @if (extracting()) {
-          <p class="banner" role="status">
-            Reading the photos one by one. Editing is locked until this is finished.
-            @if (download(); as progress) {
-              Downloading the on-device model: {{ percent(progress) }} %.
+          <form class="card create" (submit)="addReference($event)">
+            <label for="new-name">New reference</label>
+            <input id="new-name" type="text" placeholder="For example: Technician" maxlength="40" [value]="newName()" (input)="newName.set($any($event.target).value)" />
+            <button class="primary" type="submit" [disabled]="busy() || !newName().trim()">Create</button>
+          </form>
+          @if (listError(); as message) {
+            <p class="error" role="alert">{{ message }}</p>
+          }
+
+          <ul class="references">
+            @for (head of profiles(); track head.id) {
+              <li class="card reference">
+                <div>
+                  <strong>{{ head.name }}</strong>
+                  <small class="muted">{{ headStatus(head) }}</small>
+                </div>
+                <button type="button" (click)="openReference(head)">Open</button>
+              </li>
+            } @empty {
+              <li class="card muted">No reference yet. Create the first one above.</li>
             }
-          </p>
+          </ul>
         }
 
-        <div class="cols" [class.locked]="busy()">
-          <section class="col">
-            <h2>Reference photos</h2>
-            <p class="muted small">
-              Add several photos of the uniform, vehicle, and equipment. A version is built from
-              all of them, never from a single reading.
-            </p>
-            <ul class="photos">
-              @for (photo of photos(); track photo.id) {
-                <li [class]="'photo ' + photo.status">
-                  <img [src]="photo.url" alt="Reference photo" />
-                  <div class="info">
-                    <span class="state"><i></i>{{ statusLabel(photo) }}</span>
-                    @if (photo.status === 'done') {
-                      <small class="muted">{{ sourceLabel(photo.source) }} · {{ seconds(photo.durationMs) }} s</small>
-                    }
-                    @if (photo.error) {
-                      <small class="error">{{ photo.error }}</small>
-                    }
-                  </div>
-                  <button type="button" class="icon" [disabled]="busy()" (click)="removePhoto(photo)" aria-label="Remove this photo" title="Remove this photo">
-                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                      <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                  </button>
-                </li>
-              }
-            </ul>
-            <label class="add" [class.disabled]="busy()">
-              ＋ Add photos (PNG or JPEG)
-              <input type="file" accept="image/png,image/jpeg" multiple [disabled]="busy()" (change)="addPhotos($event)" />
-            </label>
-            <button class="primary" type="button" [disabled]="busy() || unread() === 0" (click)="extractAll()">
-              {{ extracting() ? 'Reading…' : unread() > 0 ? 'Read ' + unread() + ' photo' + (unread() > 1 ? 's' : '') : photos().length ? 'All photos read' : 'Add photos to read' }}
-            </button>
-            @if (extractionNote(); as note) {
+        @case ('settings') {
+          <div class="title">
+            <div>
+              <h1>Settings</h1>
+              <p class="muted">Your organization, how photos are read, and your access.</p>
+            </div>
+          </div>
+
+          <form class="card section" (submit)="saveOrganization($event)">
+            <h2>Organization</h2>
+            <label for="org-name">Name shown to citizens</label>
+            <div class="inline">
+              <input id="org-name" type="text" maxlength="80" [value]="organizationDraft()" (input)="organizationDraft.set($any($event.target).value)" />
+              <button class="primary" type="submit" [disabled]="busy() || !organizationDraft().trim() || organizationDraft().trim() === organizationName()">Save</button>
+            </div>
+            @if (organizationNote(); as note) {
               <p class="muted small" role="status">{{ note }}</p>
             }
-          </section>
+          </form>
 
-          <section class="col wide">
-            <h2>Layers</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th>Layer</th>
-                  <th>Published reference</th>
-                  <th>Severity</th>
-                  <th>On</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Uniform</td>
-                  <td class="fields">
-                    <label [class.ai]="fromModel('uniform_type')">
-                      Garment
-                      <select [disabled]="busy()" (change)="setText('uniform_type', $event)">
-                        <option value="" [selected]="!draft().uniform_type">Not set</option>
-                        @for (type of uniformTypes; track type) {
-                          <option [value]="type" [selected]="draft().uniform_type === type">{{ type }}</option>
-                        }
-                      </select>
-                    </label>
-                    <label [class.ai]="fromModel('uniform_colors')">
-                      Colors
-                      <input type="text" [disabled]="busy()" [value]="draft().uniform_colors.join(', ')" (change)="setList('uniform_colors', $event)" />
-                    </label>
-                    <label [class.ai]="fromModel('logo_text')">
-                      Logo text
-                      <input type="text" [disabled]="busy()" [value]="draft().logo_text" (change)="setText('logo_text', $event)" />
-                    </label>
-                  </td>
-                  <td>Indicative</td>
-                  <td><input type="checkbox" class="switch" [disabled]="busy()" [checked]="layerEnabled('uniform')" (change)="toggleLayer('uniform', $event)" aria-label="Uniform layer" /></td>
-                </tr>
-                <tr>
-                  <td>Logo placement</td>
-                  <td class="fields">
-                    <label [class.ai]="fromModel('logo_position')">
-                      Position (wearer's side)
-                      <select [disabled]="busy()" (change)="setText('logo_position', $event)">
-                        <option value="" [selected]="!draft().logo_position">Not set</option>
-                        @for (position of logoPositions; track position) {
-                          <option [value]="position" [selected]="draft().logo_position === position">{{ label(position) }}</option>
-                        }
-                      </select>
-                    </label>
-                  </td>
-                  <td>Indicative</td>
-                  <td><input type="checkbox" class="switch" [disabled]="busy()" [checked]="layerEnabled('placement')" (change)="toggleLayer('placement', $event)" aria-label="Logo placement layer" /></td>
-                </tr>
-                <tr>
-                  <td>Garment cut</td>
-                  <td><span class="val">{{ draft().uniform_type || 'follows the uniform' }}</span></td>
-                  <td>Indicative</td>
-                  <td><input type="checkbox" class="switch" [disabled]="busy()" [checked]="layerEnabled('garment')" (change)="toggleLayer('garment', $event)" aria-label="Garment cut layer" /></td>
-                </tr>
-                <tr>
-                  <td>Vehicle</td>
-                  <td class="fields">
-                    <label [class.ai]="fromModel('vehicle_type')">
-                      Type
-                      <select [disabled]="busy()" (change)="setText('vehicle_type', $event)">
-                        <option value="" [selected]="!draft().vehicle_type">Not set</option>
-                        @for (type of vehicleTypes; track type) {
-                          <option [value]="type" [selected]="draft().vehicle_type === type">{{ type }}</option>
-                        }
-                      </select>
-                    </label>
-                    <label [class.ai]="fromModel('vehicle_marking')">
-                      Marking
-                      <input type="text" [disabled]="busy()" [value]="draft().vehicle_marking" (change)="setText('vehicle_marking', $event)" />
-                    </label>
-                    <label class="check">
-                      <input type="checkbox" [disabled]="busy()" [checked]="draft().allow_unmarked_vehicle" (change)="setAllowUnmarked($event)" />
-                      Also allow an unmarked one for a confirmed subcontractor
-                    </label>
-                  </td>
-                  <td>Indicative</td>
-                  <td><input type="checkbox" class="switch" [disabled]="busy()" [checked]="layerEnabled('vehicle')" (change)="toggleLayer('vehicle', $event)" aria-label="Vehicle layer" /></td>
-                </tr>
-                <tr>
-                  <td>Equipment</td>
-                  <td class="fields">
-                    <label [class.ai]="fromModel('equipment')">
-                      Work items, separated by commas
-                      <input type="text" [disabled]="busy()" [value]="draft().equipment.join(', ')" (change)="setList('equipment', $event)" />
-                    </label>
-                  </td>
-                  <td>Indicative</td>
-                  <td><input type="checkbox" class="switch" [disabled]="busy()" [checked]="layerEnabled('equipment')" (change)="toggleLayer('equipment', $event)" aria-label="Equipment layer" /></td>
-                </tr>
-                <tr>
-                  <td>Actions</td>
-                  <td class="fields actions">
-                    @for (action of knownActions; track action) {
-                      <label [class]="'role ' + actionRole(action)">
-                        {{ label(action) }}
-                        <select [disabled]="busy()" (change)="setActionRole(action, $event)">
-                          <option value="expected" [selected]="actionRole(action) === 'expected'">Expected</option>
-                          <option value="prohibited" [selected]="actionRole(action) === 'prohibited'">Prohibited</option>
-                          <option value="none" [selected]="actionRole(action) === 'none'">Not listed</option>
-                        </select>
-                      </label>
-                    }
-                  </td>
-                  <td><strong class="critical">Critical</strong></td>
-                  <td><input type="checkbox" class="switch" [disabled]="busy()" [checked]="layerEnabled('protocol')" (change)="toggleLayer('protocol', $event)" aria-label="Actions layer" /></td>
-                </tr>
-                <tr>
-                  <td>Badge</td>
-                  <td><span class="val">valid in registry</span> <small class="muted">not checked by the app yet</small></td>
-                  <td>Indicative</td>
-                  <td><input type="checkbox" class="switch" [disabled]="busy()" [checked]="layerEnabled('badge')" (change)="toggleLayer('badge', $event)" aria-label="Badge layer" /></td>
-                </tr>
-                <tr>
-                  <td>Context</td>
-                  <td><span class="val">parcel delivery</span></td>
-                  <td>Indicative</td>
-                  <td><input type="checkbox" class="switch" [disabled]="busy()" [checked]="layerEnabled('context')" (change)="toggleLayer('context', $event)" aria-label="Context layer" /></td>
-                </tr>
-              </tbody>
-            </table>
-            <p class="muted small">
-              Fields outlined in blue were proposed by the model and not edited since. A prohibited
-              action seen in a video is a critical discrepancy for the citizen.
-            </p>
-          </section>
-
-          <section class="col">
-            <h2>Versions (last {{ maxVersions }})</h2>
-            @for (version of versions(); track version.version) {
-              <article class="version" [class.on]="published()?.version === version.version">
-                <header>
-                  <strong>Version {{ version.version }}</strong>
-                  @if (published()?.version === version.version) {
-                    <span class="applied">Applied</span>
-                  } @else {
-                    <button type="button" class="link" [disabled]="busy()" (click)="apply(version)">
-                      Apply as base
-                    </button>
-                  }
-                </header>
-                <small>
-                  {{ day(version.published_at) }} · {{ sourceLabel(version.provenance) }}
-                  @if (version.reference_photos) {
-                    · {{ version.reference_photos }} photo{{ version.reference_photos > 1 ? 's' : '' }}
-                  }
-                  <br />valid until {{ version.expires_at }}
-                </small>
-              </article>
-            } @empty {
-              <p class="muted small">No version yet. Publish the first one.</p>
+          <section class="card section">
+            <h2>Inference</h2>
+            @for (option of modes; track option.value) {
+              <label class="choice">
+                <input type="radio" name="mode" [checked]="mode() === option.value" (change)="setMode(option.value)" />
+                <span>
+                  <strong>{{ option.title }}</strong>
+                  <small>{{ option.detail }}</small>
+                </span>
+              </label>
             }
-            <p class="muted small">
-              The applied version is what citizens' apps compare against. New edits start from it.
-              Beyond {{ maxVersions }}, the oldest version is removed.
-            </p>
+            <div>
+              <button type="button" (click)="diagnose()" [disabled]="diagnosing()">
+                {{ diagnosing() ? 'Checking…' : 'Check the on-device model' }}
+              </button>
+            </div>
+            @if (diagnosis(); as text) {
+              <p class="muted small">{{ text }}</p>
+            }
           </section>
-        </div>
 
-        <footer class="foot">
-          <div class="dates">
-            <label>
-              Valid from
-              <input type="date" [disabled]="busy()" [value]="effectiveFrom()" (change)="setDate('effectiveFrom', $event)" />
-            </label>
-            <label>
-              until
-              <input type="date" [disabled]="busy()" [value]="expiresAt()" (change)="setDate('expiresAt', $event)" />
-            </label>
-            <span class="messages">
-              @for (issue of issues(); track issue) {
-                <span class="error">{{ issue }}</span>
+          <section class="card section">
+            <h2>Access</h2>
+            <p>Signed in as <strong>{{ user()?.email }}</strong>, administrator of {{ organizationName() }}.</p>
+            <p class="muted small">Only administrators can publish or apply a version. Citizens' apps read applied versions and nothing else.</p>
+            <div><button type="button" (click)="signOutUser()">Sign out</button></div>
+          </section>
+        }
+
+        @case ('editor') {
+          <button type="button" class="link back" [disabled]="busy()" (click)="go('references')">← All references</button>
+
+          <section class="card head">
+            <div class="head-row">
+              <div>
+                <h1>{{ current()?.name }}</h1>
+                <span class="muted">
+                  @if (baseVersion(); as base) {
+                    {{ dirty() ? 'Draft based on version ' + base + ' · unsaved changes' : 'Version ' + base + ', no changes' }}
+                  } @else {
+                    {{ dirty() ? 'New draft · nothing published yet' : 'Nothing published yet' }}
+                  }
+                </span>
+              </div>
+              <div class="actions-top">
+                <span class="pill">{{ modeLabel() }}</span>
+                <button type="button" [disabled]="busy() || !dirty()" (click)="discard()">Discard</button>
+                <button class="primary" type="button" [disabled]="busy() || issues().length > 0" (click)="publish()">
+                  {{ saving() ? 'Saving…' : 'Publish version ' + nextVersion() }}
+                </button>
+              </div>
+            </div>
+            <div class="dates">
+              <label>Valid from <input type="date" [disabled]="busy()" [value]="effectiveFrom()" (change)="setDate('effectiveFrom', $event)" /></label>
+              <label>until <input type="date" [disabled]="busy()" [value]="expiresAt()" (change)="setDate('expiresAt', $event)" /></label>
+              <span class="messages">
+                @for (issue of issues(); track issue) {
+                  <span class="error">{{ issue }}</span>
+                }
+                @if (saveError(); as message) {
+                  <span class="error" role="alert">{{ message }}</span>
+                }
+                @if (notice(); as message) {
+                  <span class="ok" role="status">{{ message }}</span>
+                }
+              </span>
+            </div>
+          </section>
+
+          @if (extracting()) {
+            <p class="banner" role="status">
+              Reading the photos one by one. Everything else is locked until this is finished.
+              @if (download(); as progress) {
+                Downloading the on-device model: {{ percent(progress) }} %.
               }
-              @if (saveError(); as message) {
-                <span class="error" role="alert">{{ message }}</span>
+            </p>
+          }
+
+          <div class="cols" [class.locked]="busy()">
+            <section class="card">
+              <h2>Reference photos</h2>
+              <p class="muted small">Add several photos of the uniform, vehicle, and equipment. The layers are proposed from the photos you validate, never from a single reading.</p>
+              <ul class="photos">
+                @for (photo of photos(); track photo.id) {
+                  <li [class]="'photo ' + photo.status + ' ' + photo.review">
+                    <button type="button" class="thumb" [disabled]="busy() || photo.status !== 'done'" (click)="openReview(photo)" title="See what this photo brought">
+                      <img [src]="photo.url" alt="Reference photo" />
+                    </button>
+                    <div class="info">
+                      <span class="state"><i></i>{{ statusLabel(photo) }}</span>
+                      @if (photo.status === 'done') {
+                        <small class="muted">{{ sourceLabel(photo.source) }} · {{ seconds(photo.durationMs) }} s</small>
+                      }
+                      @if (photo.error) {
+                        <small class="error">{{ photo.error }}</small>
+                      }
+                    </div>
+                    <button type="button" class="icon" [disabled]="busy()" (click)="removePhoto(photo)" aria-label="Remove this photo" title="Remove this photo">
+                      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                        <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                      </svg>
+                    </button>
+                  </li>
+                }
+              </ul>
+              <label class="add" [class.disabled]="busy()">
+                ＋ Add photos (PNG or JPEG)
+                <input type="file" accept="image/png,image/jpeg" multiple [disabled]="busy()" (change)="addPhotos($event)" />
+              </label>
+              <button class="primary wide" type="button" [disabled]="busy() || unread() === 0" (click)="extractAll()">
+                {{ extracting() ? 'Reading…' : unread() > 0 ? 'Read ' + unread() + ' photo' + (unread() > 1 ? 's' : '') : photos().length ? 'All photos read' : 'Add photos to read' }}
+              </button>
+              @if (toReview() > 0 && !busy()) {
+                <button class="wide" type="button" (click)="validateAll()">Validate the {{ toReview() }} to review</button>
               }
-              @if (notice(); as message) {
-                <span class="ok" role="status">{{ message }}</span>
+              @if (extractionNote(); as note) {
+                <p class="muted small" role="status">{{ note }}</p>
               }
-            </span>
+            </section>
+
+            <section class="card layers">
+              <h2>Layers proposed</h2>
+              <ul class="layer-list">
+                @for (summary of summaries(); track summary.id) {
+                  <li [class.off]="!layerEnabled(summary.id)">
+                    <div class="layer-row">
+                      <div class="layer-text">
+                        <strong>{{ summary.name }}</strong>
+                        @if (summary.critical) {
+                          <span class="critical">Critical</span>
+                        }
+                        <p [class.muted]="!summary.text">{{ summary.text ?? 'Nothing proposed for this layer.' }}</p>
+                        <small class="muted">{{ evidence(summary) }}</small>
+                      </div>
+                      <div class="layer-actions">
+                        <button type="button" class="link" [disabled]="busy()" (click)="toggleEditing(summary.id)">
+                          {{ editing() === summary.id ? 'Close' : summary.text ? 'Correct' : 'Add a constraint' }}
+                        </button>
+                        <input type="checkbox" class="switch" [disabled]="busy()" [checked]="layerEnabled(summary.id)" (change)="toggleLayer(summary.id, $event)" [attr.aria-label]="summary.name + ' layer enabled'" />
+                      </div>
+                    </div>
+                    @if (editing() === summary.id) {
+                      <div class="fields">
+                        @switch (summary.id) {
+                          @case ('uniform') {
+                            <label>Garment
+                              <select [disabled]="busy()" (change)="setText('uniform', 'uniform_type', $event)">
+                                <option value="" [selected]="!draft().uniform_type">Not set</option>
+                                @for (type of uniformTypes; track type) {
+                                  <option [value]="type" [selected]="draft().uniform_type === type">{{ type }}</option>
+                                }
+                              </select>
+                            </label>
+                            <label>Colors, separated by commas
+                              <input type="text" [disabled]="busy()" [value]="draft().uniform_colors.join(', ')" (change)="setList('uniform', 'uniform_colors', $event)" />
+                            </label>
+                            <label>Logo text
+                              <input type="text" [disabled]="busy()" [value]="draft().logo_text" (change)="setText('uniform', 'logo_text', $event)" />
+                            </label>
+                          }
+                          @case ('placement') {
+                            <label>Logo position (wearer's side)
+                              <select [disabled]="busy()" (change)="setText('placement', 'logo_position', $event)">
+                                <option value="" [selected]="!draft().logo_position">Not set</option>
+                                @for (position of logoPositions; track position) {
+                                  <option [value]="position" [selected]="draft().logo_position === position">{{ label(position) }}</option>
+                                }
+                              </select>
+                            </label>
+                          }
+                          @case ('vehicle') {
+                            <label>Type
+                              <select [disabled]="busy()" (change)="setText('vehicle', 'vehicle_type', $event)">
+                                <option value="" [selected]="!draft().vehicle_type">Not set</option>
+                                @for (type of vehicleTypes; track type) {
+                                  <option [value]="type" [selected]="draft().vehicle_type === type">{{ type }}</option>
+                                }
+                              </select>
+                            </label>
+                            <label>Marking
+                              <input type="text" [disabled]="busy()" [value]="draft().vehicle_marking" (change)="setText('vehicle', 'vehicle_marking', $event)" />
+                            </label>
+                            <label class="check">
+                              <input type="checkbox" [disabled]="busy()" [checked]="draft().allow_unmarked_vehicle" (change)="setAllowUnmarked($event)" />
+                              Also allow an unmarked one for a confirmed subcontractor
+                            </label>
+                          }
+                          @case ('equipment') {
+                            <label>Work items, separated by commas
+                              <input type="text" [disabled]="busy()" [value]="draft().equipment.join(', ')" (change)="setList('equipment', 'equipment', $event)" />
+                            </label>
+                          }
+                          @case ('protocol') {
+                            @for (action of knownActions; track action) {
+                              <label [class]="'role ' + actionRole(action)">{{ label(action) }}
+                                <select [disabled]="busy()" (change)="setActionRole(action, $event)">
+                                  <option value="expected" [selected]="actionRole(action) === 'expected'">Expected</option>
+                                  <option value="prohibited" [selected]="actionRole(action) === 'prohibited'">Prohibited</option>
+                                  <option value="none" [selected]="actionRole(action) === 'none'">Not listed</option>
+                                </select>
+                              </label>
+                            }
+                            <p class="muted small full">Reference photos show what is normal, so they can only propose expected actions. Prohibited actions are your rule: seeing one in a video is a critical discrepancy.</p>
+                          }
+                        }
+                      </div>
+                    }
+                  </li>
+                }
+              </ul>
+            </section>
+
+            <section class="card">
+              <h2>Versions (last {{ maxVersions }})</h2>
+              @for (version of versions(); track version.version) {
+                <article class="version" [class.on]="published()?.version === version.version">
+                  <header>
+                    <strong>Version {{ version.version }}</strong>
+                    @if (published()?.version === version.version) {
+                      <span class="applied">Applied</span>
+                    } @else {
+                      <button type="button" class="link" [disabled]="busy()" (click)="apply(version)">Apply as base</button>
+                    }
+                  </header>
+                  <small>
+                    {{ day(version.published_at) }} · {{ sourceLabel(version.provenance) }}
+                    @if (version.reference_photos) {
+                      · {{ version.reference_photos }} photo{{ version.reference_photos > 1 ? 's' : '' }}
+                    }
+                    <br />valid until {{ version.expires_at }}
+                  </small>
+                </article>
+              } @empty {
+                <p class="muted small">No version yet. Publish the first one.</p>
+              }
+              <p class="muted small">The applied version is what citizens' apps compare against. New edits start from it. Beyond {{ maxVersions }}, the oldest version is removed.</p>
+            </section>
           </div>
-        </footer>
-      </main>
+        }
+      }
+    </main>
+
+    @if (reviewed(); as photo) {
+      <div class="overlay" (click)="closeReview()">
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="review-title" (click)="$event.stopPropagation()">
+          <header>
+            <h1 id="review-title">What this photo brought</h1>
+            <button type="button" class="icon" (click)="closeReview()" aria-label="Close">✕</button>
+          </header>
+          <div class="modal-body">
+            <img [src]="photo.url" alt="Reference photo under review" />
+            <div>
+              <ul class="lines">
+                @for (line of linesOf(photo); track line) {
+                  <li>{{ line }}</li>
+                }
+              </ul>
+              <p class="muted small">Read {{ sourceLabel(photo.source) }} in {{ seconds(photo.durationMs) }} s. Nothing about the person is read or kept.</p>
+            </div>
+          </div>
+          <footer>
+            <button type="button" (click)="decide(photo, 'rejected')">Set aside</button>
+            <span class="spacer"></span>
+            @if (toReview() > 1) {
+              <button type="button" (click)="validateAll()">Validate all ({{ toReview() }})</button>
+            }
+            <button class="primary" type="button" (click)="decide(photo, 'accepted')">Validate</button>
+          </footer>
+        </div>
+      </div>
     }
   </div>
 }

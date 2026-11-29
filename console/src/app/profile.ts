@@ -1,4 +1,6 @@
-import type { ReferenceObservation } from './extraction';
+import { KNOWN_ACTIONS, type ReferenceObservation } from './extraction';
+
+export { KNOWN_ACTIONS };
 
 export type Severity = 'indicative' | 'critical';
 export type SignalType = 'visual' | 'registry' | 'text';
@@ -32,16 +34,6 @@ export interface ReferenceDraft {
   prohibited_actions: string[];
 }
 
-/** The closed list of visible actions the citizen app can report. */
-export const KNOWN_ACTIONS = [
-  'carrying_parcel',
-  'handing_over_parcel',
-  'presenting_scanner',
-  'presenting_payment_terminal',
-  'holding_cash',
-  'entering_property',
-] as const;
-
 /** How many versions of a profile are kept. Older ones are removed. */
 export const MAX_VERSIONS = 5;
 
@@ -50,6 +42,9 @@ export interface ProfileVersion {
   fixture: boolean;
   organization_id: string;
   profile_id: string;
+  /** Display names, shown to the citizen. */
+  organization_name?: string;
+  profile_name?: string;
   version: number;
   status: 'published';
   effective_from: string;
@@ -93,8 +88,19 @@ export function draftFromObservation(observation: ReferenceObservation): Referen
     vehicle_marking: visible(observation.vehicle_marking),
     allow_unmarked_vehicle: false,
     equipment: cleanList(observation.equipment),
-    expected_actions: [...EMPTY_DRAFT.expected_actions],
-    prohibited_actions: [...EMPTY_DRAFT.prohibited_actions],
+    ...proposeActions(observation.actions ?? []),
+  };
+}
+
+/**
+ * Actions seen in reference photos are proposed as expected. Prohibited actions cannot be
+ * shown by reference photos: they default to the usual ones, minus those seen.
+ */
+function proposeActions(seen: string[]): Pick<ReferenceDraft, 'expected_actions' | 'prohibited_actions'> {
+  const expected = seen.length > 0 ? cleanList(seen) : [...EMPTY_DRAFT.expected_actions];
+  return {
+    expected_actions: expected,
+    prohibited_actions: EMPTY_DRAFT.prohibited_actions.filter((action) => !expected.includes(action)),
   };
 }
 
@@ -259,6 +265,7 @@ export function mergeObservations(readings: ReferenceObservation[]): ReferenceOb
     vehicle_type: vote((r) => r.vehicle_type),
     vehicle_marking: vote((r) => r.vehicle_marking),
     equipment: frequent((r) => r.equipment),
+    actions: frequent((r) => r.actions ?? []),
     notes: readings.map((r) => r.notes).find((note) => note.trim() !== '') ?? '',
   };
 }
@@ -292,4 +299,103 @@ export function draftFromLayers(layers: Layer[]): { draft: ReferenceDraft; disab
     },
     disabled: new Set(layers.filter((layer) => !layer.enabled).map((layer) => layer.id)),
   };
+}
+
+const spaced = (value: string): string => value.replaceAll('_', ' ');
+
+/** What one photo shows, as short sentences for the administrator. */
+export function describeObservation(o: ReferenceObservation): string[] {
+  const lines: string[] = [];
+  const seen = (value: string): boolean => value.trim() !== '' && value !== NOT_VISIBLE;
+  if (seen(o.uniform_type)) {
+    lines.push(`Garment: ${[cleanList(o.uniform_colors).join(' and '), o.uniform_type].filter(Boolean).join(' ')}`);
+  }
+  if (seen(o.logo_text)) {
+    lines.push(`Logo: "${o.logo_text}"${seen(o.logo_position) ? ', ' + spaced(o.logo_position) : ''}`);
+  }
+  if (seen(o.vehicle_type)) {
+    const marking = !seen(o.vehicle_marking) ? '' : o.vehicle_marking === 'unmarked' ? ', unmarked' : `, marked "${o.vehicle_marking}"`;
+    lines.push(`Vehicle: ${o.vehicle_type}${marking}`);
+  }
+  if (cleanList(o.equipment).length > 0) lines.push(`Equipment: ${cleanList(o.equipment).join(', ')}`);
+  if ((o.actions ?? []).length > 0) lines.push(`Actions: ${o.actions.map(spaced).join(', ')}`);
+  if (o.notes.trim()) lines.push(`Note: ${o.notes.trim()}`);
+  return lines.length > 0 ? lines : ['Nothing usable was read from this photo.'];
+}
+
+/** One line of the layers list: what will be published for that layer, in plain words. */
+export interface LayerSummary {
+  id: LayerId;
+  name: string;
+  /** Null when nothing is proposed for this layer yet. */
+  text: string | null;
+  critical: boolean;
+  /** How many of the given readings agree with the proposed value. */
+  support: number;
+}
+
+export function summarizeLayers(draft: ReferenceDraft, readings: ReferenceObservation[]): LayerSummary[] {
+  const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const count = (test: (reading: ReferenceObservation) => boolean): number => readings.filter(test).length;
+  const vehicle = draft.vehicle_type
+    ? (draft.vehicle_marking && draft.vehicle_marking !== 'unmarked'
+        ? `${draft.vehicle_type} marked "${draft.vehicle_marking}"`
+        : `unmarked ${draft.vehicle_type}`) +
+      (draft.allow_unmarked_vehicle ? '; unmarked also allowed for a confirmed subcontractor' : '')
+    : null;
+  const actions = [
+    draft.expected_actions.length ? `Expected: ${draft.expected_actions.map(spaced).join(', ')}` : '',
+    draft.prohibited_actions.length ? `Prohibited: ${draft.prohibited_actions.map(spaced).join(', ')}` : '',
+  ].filter(Boolean);
+
+  return [
+    {
+      id: 'uniform',
+      name: 'Uniform',
+      text: draft.uniform_type
+        ? [draft.uniform_colors.join(' and '), draft.uniform_type].filter(Boolean).join(' ') +
+          (draft.logo_text ? `, logo "${draft.logo_text}"` : '')
+        : null,
+      critical: false,
+      support: count((r) => same(r.uniform_type, draft.uniform_type)),
+    },
+    {
+      id: 'placement',
+      name: 'Logo placement',
+      text: draft.logo_position ? `Logo on the ${spaced(draft.logo_position)} (wearer's side)` : null,
+      critical: false,
+      support: count((r) => same(r.logo_position, draft.logo_position)),
+    },
+    {
+      id: 'vehicle',
+      name: 'Vehicle',
+      text: vehicle,
+      critical: false,
+      support: count((r) => same(r.vehicle_type, draft.vehicle_type)),
+    },
+    {
+      id: 'equipment',
+      name: 'Equipment',
+      text: draft.equipment.length ? draft.equipment.join(', ') : null,
+      critical: false,
+      support: count((r) => cleanList(r.equipment).some((item) => draft.equipment.includes(item))),
+    },
+    {
+      id: 'protocol',
+      name: 'Actions',
+      text: actions.length ? actions.join(' · ') : null,
+      critical: true,
+      support: count((r) => (r.actions ?? []).some((action) => draft.expected_actions.includes(action))),
+    },
+  ];
+}
+
+/** A URL-safe identifier made from a display name. */
+export function slugify(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
 }

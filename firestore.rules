@@ -17,6 +17,12 @@ service cloud.firestore {
 
     match /organizations/{orgId} {
       allow read: if isAdmin(orgId);
+      // An administrator may change the display name, nothing else.
+      allow update: if isAdmin(orgId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80;
 
       // Membership is managed by trusted code only.
       match /admins/{uid} {

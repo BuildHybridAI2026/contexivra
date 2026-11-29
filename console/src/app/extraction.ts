@@ -18,8 +18,20 @@ export interface ReferenceObservation {
   vehicle_type: string;
   vehicle_marking: string;
   equipment: string[];
+  /** Visible actions, from the closed list KNOWN_ACTIONS. */
+  actions: string[];
   notes: string;
 }
+
+/** The closed list of visible actions the model may report. */
+export const KNOWN_ACTIONS = [
+  'carrying_parcel',
+  'handing_over_parcel',
+  'presenting_scanner',
+  'presenting_payment_terminal',
+  'holding_cash',
+  'entering_property',
+] as const;
 
 const NOT_VISIBLE = 'not_visible';
 
@@ -52,6 +64,7 @@ export const referenceSchema = {
     },
     vehicle_marking: { type: 'string' },
     equipment: { type: 'array', items: { type: 'string' } },
+    actions: { type: 'array', items: { type: 'string', enum: [...KNOWN_ACTIONS] } },
     notes: { type: 'string' },
   },
   required: [
@@ -62,6 +75,7 @@ export const referenceSchema = {
     'vehicle_type',
     'vehicle_marking',
     'equipment',
+    'actions',
     'notes',
   ],
   additionalProperties: false,
@@ -77,6 +91,7 @@ Rules:
 - logo_position: use the wearer's own left and right, not the viewer's. When the person faces the camera, a logo on the right side of the image is on the wearer's left chest.
 - vehicle_marking: the text or brand marking on the vehicle, "unmarked" if a vehicle is visible without marking, or "${NOT_VISIBLE}" if no vehicle is visible.
 - equipment: every work item visible, held or attached to the person, such as parcel, scanner, bag, tool. Empty list if none.
+- actions: what the person is visibly doing, using only these values: ${KNOWN_ACTIONS.join(', ')}. Empty list if none is clearly visible.
 - Use "${NOT_VISIBLE}" when something is absent, hidden, or too blurred. Do not guess.
 - notes: one short sentence on anything that limits the reading (blur, occlusion, angle), or an empty string.
 Answer in JSON only.`;
@@ -136,6 +151,9 @@ export function parseObservation(text: string): ReferenceObservation {
     if (!isStringArray(o[key]))
       throw new Error(`Field "${key}" is missing or not a list of strings.`);
   }
+  // Older answers have no actions; unknown actions are dropped.
+  const known: readonly string[] = KNOWN_ACTIONS;
+  o['actions'] = isStringArray(o['actions']) ? o['actions'].filter((item) => known.includes(item)) : [];
   return o as unknown as ReferenceObservation;
 }
 

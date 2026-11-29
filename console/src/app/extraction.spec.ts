@@ -8,12 +8,20 @@ const valid = {
   vehicle_type: 'not_visible',
   vehicle_marking: 'not_visible',
   equipment: ['parcel'],
+  actions: ['carrying_parcel'],
   notes: '',
 };
 
 describe('parseObservation', () => {
   it('accepts an answer that matches the schema', () => {
     expect(parseObservation(JSON.stringify(valid))).toEqual(valid);
+  });
+
+  it('drops actions outside the closed list and tolerates a missing list', () => {
+    const odd = { ...valid, actions: ['carrying_parcel', 'dancing'] };
+    expect(parseObservation(JSON.stringify(odd)).actions).toEqual(['carrying_parcel']);
+    const { actions: _unused, ...older } = valid;
+    expect(parseObservation(JSON.stringify(older)).actions).toEqual([]);
   });
 
   it('rejects text that is not JSON', () => {

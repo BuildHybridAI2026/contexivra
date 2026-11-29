@@ -36,6 +36,7 @@ describe('draftFromObservation', () => {
       vehicle_type: 'not_visible',
       vehicle_marking: 'not_visible',
       equipment: [],
+      actions: [],
       notes: '',
     });
     expect(result.uniform_colors).toEqual(['yellow']);
@@ -117,6 +118,7 @@ describe('mergeObservations and draftFromLayers', () => {
     vehicle_type: 'van',
     vehicle_marking: 'DEMO PARCEL',
     equipment: ['parcel', 'scanner'],
+    actions: ['carrying_parcel'],
     notes: '',
   };
 
@@ -137,6 +139,8 @@ describe('mergeObservations and draftFromLayers', () => {
   it('rebuilds the same draft from the layers it produced', async () => {
     const { buildLayers, draftFromLayers, draftFromObservation } = await import('./profile');
     const draft = { ...draftFromObservation(good), allow_unmarked_vehicle: true };
+    expect(draft.expected_actions).toEqual(['carrying_parcel']);
+    expect(draft.prohibited_actions).not.toContain('carrying_parcel');
     const { draft: rebuilt, disabled } = draftFromLayers(buildLayers(draft, new Set(['badge'])));
     expect(rebuilt).toEqual(draft);
     expect([...disabled]).toEqual(['badge']);

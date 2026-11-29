@@ -9,6 +9,7 @@ import {
 import { getServices, type Services } from './firebase';
 import {
   buildLayers,
+  describeObservation,
   draftFromLayers,
   draftFromObservation,
   EMPTY_DRAFT,
@@ -18,10 +19,22 @@ import {
   mergeObservations,
   parseList,
   publicationIssues,
+  summarizeLayers,
+  type LayerSummary,
   type ProfileVersion,
   type ReferenceDraft,
 } from './profile';
-import { applyVersion, listVersions, loadPublished, publishVersion } from './profile-store';
+import {
+  applyVersion,
+  createProfile,
+  listProfiles,
+  listVersions,
+  loadOrganizationName,
+  loadPublished,
+  publishVersion,
+  renameOrganization,
+  type ProfileHead,
+} from './profile-store';
 
 interface ModeOption {
   value: ExtractionMode;
@@ -30,13 +43,16 @@ interface ModeOption {
 }
 
 type PhotoStatus = 'pending' | 'reading' | 'done' | 'failed';
+type Review = 'pending' | 'accepted' | 'rejected';
+type View = 'references' | 'editor' | 'settings';
 
-/** One reference photo and the state of its reading. */
+/** One reference photo, the state of its reading, and the administrator's decision on it. */
 interface Photo {
   id: number;
   file: File;
   url: string;
   status: PhotoStatus;
+  review: Review;
   observation?: ReferenceObservation;
   source?: string;
   durationMs?: number;
@@ -48,9 +64,9 @@ type TextField =
 type ListField = 'uniform_colors' | 'equipment';
 type ActionRole = 'expected' | 'prohibited' | 'none';
 
-/** The MVP manages one fictional organization and one role. */
+/** The MVP manages one fictional organization. */
 const ORGANIZATION_ID = 'demo-parcel';
-const PROFILE_ID = 'delivery';
+const DEFAULT_ORGANIZATION_NAME = 'DEMO PARCEL';
 const MODE_KEY = 'contexivra.mode';
 const MODE_VALUES: ExtractionMode[] = ['only_on_device', 'prefer_on_device', 'only_in_cloud'];
 
@@ -69,7 +85,6 @@ function storedMode(): ExtractionMode {
   templateUrl: './app.html',
 })
 export class App {
-  protected readonly organizationName = 'DEMO PARCEL';
   protected readonly maxVersions = MAX_VERSIONS;
   protected readonly knownActions = KNOWN_ACTIONS;
 
@@ -116,7 +131,7 @@ export class App {
   protected readonly platformError = signal<string | null>(null);
   protected readonly usingEmulators = signal(false);
   protected readonly user = signal<User | null>(null);
-  protected readonly view = signal<'profile' | 'settings'>('profile');
+  protected readonly view = signal<View>('references');
   protected readonly menuOpen = signal(false);
 
   // Sign-in
@@ -124,6 +139,15 @@ export class App {
   protected readonly password = signal('');
   protected readonly signingIn = signal(false);
   protected readonly signInError = signal<string | null>(null);
+
+  // Organization and its references
+  protected readonly organizationName = signal(DEFAULT_ORGANIZATION_NAME);
+  protected readonly organizationDraft = signal(DEFAULT_ORGANIZATION_NAME);
+  protected readonly organizationNote = signal<string | null>(null);
+  protected readonly profiles = signal<ProfileHead[]>([]);
+  protected readonly current = signal<ProfileHead | null>(null);
+  protected readonly newName = signal('');
+  protected readonly listError = signal<string | null>(null);
 
   // Settings
   protected readonly mode = signal<ExtractionMode>(storedMode());
@@ -136,12 +160,16 @@ export class App {
   protected readonly extracting = signal(false);
   protected readonly download = signal<number | null>(null);
   protected readonly extractionNote = signal<string | null>(null);
+  /** Photo shown in the review window, if any. */
+  protected readonly reviewId = signal<number | null>(null);
 
   // Draft
   protected readonly draft = signal<ReferenceDraft>({ ...EMPTY_DRAFT });
-  /** Fields whose current value was proposed by the model and not edited since. */
-  protected readonly modelFields = signal<ReadonlySet<string>>(new Set());
   protected readonly disabledLayers = signal<ReadonlySet<string>>(new Set());
+  /** Layer whose correction form is open, if any. */
+  protected readonly editing = signal<string | null>(null);
+  /** Layers corrected by hand since the last proposal. */
+  protected readonly corrected = signal<ReadonlySet<string>>(new Set());
   protected readonly baseVersion = signal<number | null>(null);
   protected readonly dirty = signal(false);
   protected readonly effectiveFrom = signal(isoDate(new Date()));
@@ -157,6 +185,13 @@ export class App {
   /** While true, nothing else may be started: inference or a write is in progress. */
   protected readonly busy = computed(() => this.extracting() || this.saving());
 
+  protected readonly accepted = computed(() =>
+    this.photos().filter((photo) => photo.status === 'done' && photo.review === 'accepted'),
+  );
+  protected readonly readings = computed(() =>
+    this.accepted().map((photo) => photo.observation as ReferenceObservation),
+  );
+  protected readonly summaries = computed(() => summarizeLayers(this.draft(), this.readings()));
   protected readonly layers = computed(() => buildLayers(this.draft(), this.disabledLayers()));
   protected readonly issues = computed(() =>
     publicationIssues(this.draft(), this.effectiveFrom(), this.expiresAt()),
@@ -164,8 +199,11 @@ export class App {
   protected readonly unread = computed(
     () => this.photos().filter((photo) => photo.status !== 'done').length,
   );
-  protected readonly readCount = computed(
-    () => this.photos().filter((photo) => photo.status === 'done').length,
+  protected readonly toReview = computed(
+    () => this.photos().filter((photo) => photo.status === 'done' && photo.review === 'pending').length,
+  );
+  protected readonly reviewed = computed(
+    () => this.photos().find((photo) => photo.id === this.reviewId()) ?? null,
   );
   protected readonly nextVersion = computed(
     () => Math.max(this.published()?.version ?? 0, ...this.versions().map((v) => v.version)) + 1,
@@ -182,42 +220,18 @@ export class App {
       this.usingEmulators.set(services.usingEmulators);
       onAuthStateChanged(services.auth, (user) => {
         this.user.set(user);
-        if (user) void this.refresh(true);
+        if (user) void this.loadOrganization();
       });
     } catch (cause) {
       this.platformError.set(messageOf(cause));
     }
   }
 
-  /** Reloads the applied version and the history. Optionally starts the draft from it. */
-  private async refresh(loadDraft: boolean): Promise<void> {
-    if (!this.services) return;
-    try {
-      const { db } = this.services;
-      const [published, versions] = await Promise.all([
-        loadPublished(db, ORGANIZATION_ID, PROFILE_ID),
-        listVersions(db, ORGANIZATION_ID, PROFILE_ID),
-      ]);
-      this.published.set(published);
-      this.versions.set(versions);
-      if (loadDraft && published && !this.dirty()) this.useAsBase(published);
-    } catch (cause) {
-      this.saveError.set(messageOf(cause));
-    }
-  }
-
-  private useAsBase(version: ProfileVersion): void {
-    const { draft, disabled } = draftFromLayers(version.layers);
-    this.draft.set(draft);
-    this.disabledLayers.set(disabled);
-    this.modelFields.set(new Set());
-    this.baseVersion.set(version.version);
-    this.dirty.set(false);
-  }
-
-  protected go(view: 'profile' | 'settings'): void {
+  protected go(view: View): void {
+    if (this.busy()) return;
     this.view.set(view);
     this.menuOpen.set(false);
+    if (view === 'references') void this.loadOrganization();
   }
 
   // ----- Sign-in
@@ -239,6 +253,109 @@ export class App {
 
   protected async signOutUser(): Promise<void> {
     if (this.services && !this.busy()) await signOut(this.services.auth);
+  }
+
+  // ----- Organization and references
+
+  private async loadOrganization(): Promise<void> {
+    if (!this.services) return;
+    this.listError.set(null);
+    try {
+      const { db } = this.services;
+      const [name, profiles] = await Promise.all([
+        loadOrganizationName(db, ORGANIZATION_ID),
+        listProfiles(db, ORGANIZATION_ID),
+      ]);
+      this.organizationName.set(name ?? DEFAULT_ORGANIZATION_NAME);
+      this.organizationDraft.set(name ?? DEFAULT_ORGANIZATION_NAME);
+      this.profiles.set(profiles);
+    } catch (cause) {
+      this.listError.set(messageOf(cause));
+    }
+  }
+
+  protected async saveOrganization(event: Event): Promise<void> {
+    event.preventDefault();
+    const name = this.organizationDraft().trim();
+    if (!this.services || !name || this.busy()) return;
+    this.saving.set(true);
+    this.organizationNote.set(null);
+    try {
+      await renameOrganization(this.services.db, ORGANIZATION_ID, name);
+      this.organizationName.set(name);
+      this.organizationNote.set('Saved. The new name appears in the next published versions.');
+    } catch (cause) {
+      this.organizationNote.set(messageOf(cause));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  protected async addReference(event: Event): Promise<void> {
+    event.preventDefault();
+    const name = this.newName().trim();
+    if (!this.services || !name || this.busy()) return;
+    this.saving.set(true);
+    this.listError.set(null);
+    try {
+      const head = await createProfile(this.services.db, ORGANIZATION_ID, name);
+      this.newName.set('');
+      this.profiles.update((profiles) => [...profiles, head]);
+      await this.openReference(head);
+    } catch (cause) {
+      this.listError.set(messageOf(cause));
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  /** Opens one reference in the editor, starting from its applied version if it has one. */
+  protected async openReference(head: ProfileHead): Promise<void> {
+    if (!this.services) return;
+    for (const photo of this.photos()) URL.revokeObjectURL(photo.url);
+    this.photos.set([]);
+    this.current.set(head);
+    this.draft.set({ ...EMPTY_DRAFT });
+    this.disabledLayers.set(new Set());
+    this.corrected.set(new Set());
+    this.editing.set(null);
+    this.baseVersion.set(null);
+    this.published.set(null);
+    this.versions.set([]);
+    this.dirty.set(false);
+    this.notice.set(null);
+    this.saveError.set(null);
+    this.extractionNote.set(null);
+    this.view.set('editor');
+    this.menuOpen.set(false);
+    await this.refresh(true);
+  }
+
+  /** Reloads the applied version and the history. Optionally starts the draft from it. */
+  private async refresh(loadDraft: boolean): Promise<void> {
+    const head = this.current();
+    if (!this.services || !head) return;
+    try {
+      const { db } = this.services;
+      const [published, versions] = await Promise.all([
+        loadPublished(db, ORGANIZATION_ID, head.id),
+        listVersions(db, ORGANIZATION_ID, head.id),
+      ]);
+      this.published.set(published);
+      this.versions.set(versions);
+      if (loadDraft && published && !this.dirty()) this.useAsBase(published);
+    } catch (cause) {
+      this.saveError.set(messageOf(cause));
+    }
+  }
+
+  private useAsBase(version: ProfileVersion): void {
+    const { draft, disabled } = draftFromLayers(version.layers);
+    this.draft.set(draft);
+    this.disabledLayers.set(disabled);
+    this.corrected.set(new Set());
+    this.baseVersion.set(version.version);
+    this.dirty.set(false);
   }
 
   // ----- Settings
@@ -269,6 +386,7 @@ export class App {
         file,
         url: URL.createObjectURL(file),
         status: 'pending',
+        review: 'pending',
       }));
     this.photos.update((photos) => [...photos, ...added]);
     input.value = '';
@@ -278,6 +396,7 @@ export class App {
     if (this.busy()) return;
     URL.revokeObjectURL(photo.url);
     this.photos.update((photos) => photos.filter((item) => item.id !== photo.id));
+    if (photo.review === 'accepted') this.proposeFromPhotos();
   }
 
   private patchPhoto(id: number, change: Partial<Photo>): void {
@@ -287,7 +406,7 @@ export class App {
   }
 
   /**
-   * Reads the photos one after the other, then merges all readings into the draft.
+   * Reads the photos one after the other, then opens the review window.
    * Called from a click: Chrome needs a user gesture to start the on-device model.
    */
   protected async extractAll(): Promise<void> {
@@ -304,6 +423,7 @@ export class App {
           );
           this.patchPhoto(photo.id, {
             status: 'done',
+            review: 'pending',
             observation: reading.observation,
             source: reading.inferenceSource,
             durationMs: reading.durationMs,
@@ -314,72 +434,108 @@ export class App {
           this.download.set(null);
         }
       }
-      this.mergeReadings();
     } finally {
       this.extracting.set(false);
     }
+    this.openNextReview();
   }
 
-  private mergeReadings(): void {
-    const readings = this.photos()
-      .filter((photo) => photo.status === 'done' && photo.observation)
-      .map((photo) => photo.observation as ReferenceObservation);
+  // ----- Review of what each photo brought
+
+  protected openReview(photo: Photo): void {
+    if (photo.status === 'done' && !this.busy()) this.reviewId.set(photo.id);
+  }
+
+  private openNextReview(): void {
+    const next = this.photos().find((photo) => photo.status === 'done' && photo.review === 'pending');
+    this.reviewId.set(next?.id ?? null);
+  }
+
+  protected closeReview(): void {
+    this.reviewId.set(null);
+  }
+
+  protected decide(photo: Photo, review: Review): void {
+    this.patchPhoto(photo.id, { review });
+    this.proposeFromPhotos();
+    this.openNextReview();
+  }
+
+  protected validateAll(): void {
+    this.photos.update((photos) =>
+      photos.map((photo) =>
+        photo.status === 'done' && photo.review === 'pending' ? { ...photo, review: 'accepted' } : photo,
+      ),
+    );
+    this.proposeFromPhotos();
+    this.reviewId.set(null);
+  }
+
+  protected linesOf(photo: Photo): string[] {
+    return photo.observation ? describeObservation(photo.observation) : [];
+  }
+
+  /** Rebuilds the proposed layers from the validated photos. Never from a rejected one. */
+  private proposeFromPhotos(): void {
+    const readings = this.readings();
     if (readings.length === 0) {
-      this.extractionNote.set('No photo could be read. The values below were not changed.');
+      this.extractionNote.set('No validated photo yet: the layers below were not changed.');
       return;
     }
     const proposed = draftFromObservation(mergeObservations(readings));
     const current = this.draft();
-    // The protocol and the subcontractor rule are decisions of the organization, not readings.
+    const kept = this.corrected();
+    // A layer corrected by hand keeps the administrator's values.
     this.draft.set({
       ...proposed,
       allow_unmarked_vehicle: current.allow_unmarked_vehicle,
-      expected_actions: current.expected_actions,
-      prohibited_actions: current.prohibited_actions,
+      ...(kept.has('uniform') && {
+        uniform_type: current.uniform_type,
+        uniform_colors: current.uniform_colors,
+        logo_text: current.logo_text,
+      }),
+      ...(kept.has('placement') && { logo_position: current.logo_position }),
+      ...(kept.has('vehicle') && {
+        vehicle_type: current.vehicle_type,
+        vehicle_marking: current.vehicle_marking,
+      }),
+      ...(kept.has('equipment') && { equipment: current.equipment }),
+      ...(kept.has('protocol') && {
+        expected_actions: current.expected_actions,
+        prohibited_actions: current.prohibited_actions,
+      }),
     });
-    this.modelFields.set(
-      new Set([
-        'uniform_type',
-        'uniform_colors',
-        'logo_text',
-        'logo_position',
-        'vehicle_type',
-        'vehicle_marking',
-        'equipment',
-      ]),
-    );
     this.dirty.set(true);
     this.extractionNote.set(
-      `Values merged from ${readings.length} photo${readings.length > 1 ? 's' : ''}. Review them before publishing.`,
+      `Layers proposed from ${readings.length} validated photo${readings.length > 1 ? 's' : ''}.`,
     );
   }
 
-  // ----- Draft editing
+  // ----- Corrections and constraints
 
-  private edit(field: string, change: Partial<ReferenceDraft>): void {
+  protected toggleEditing(id: string): void {
+    if (this.busy()) return;
+    this.editing.set(this.editing() === id ? null : id);
+  }
+
+  private edit(layer: string, change: Partial<ReferenceDraft>): void {
     this.draft.update((draft) => ({ ...draft, ...change }));
-    this.modelFields.update((fields) => {
-      const next = new Set(fields);
-      next.delete(field);
-      return next;
-    });
+    this.corrected.update((layers) => new Set(layers).add(layer));
     this.dirty.set(true);
     this.notice.set(null);
   }
 
-  protected setText(field: TextField, event: Event): void {
+  protected setText(layer: string, field: TextField, event: Event): void {
     const value = (event.target as HTMLInputElement | HTMLSelectElement).value.trim();
-    this.edit(field, { [field]: value });
+    this.edit(layer, { [field]: value });
   }
 
-  protected setList(field: ListField, event: Event): void {
-    this.edit(field, { [field]: parseList((event.target as HTMLInputElement).value) });
+  protected setList(layer: string, field: ListField, event: Event): void {
+    this.edit(layer, { [field]: parseList((event.target as HTMLInputElement).value) });
   }
 
   protected setAllowUnmarked(event: Event): void {
-    this.edit('allow_unmarked_vehicle', {
-      allow_unmarked_vehicle: (event.target as HTMLInputElement).checked,
-    });
+    this.edit('vehicle', { allow_unmarked_vehicle: (event.target as HTMLInputElement).checked });
   }
 
   protected actionRole(action: string): ActionRole {
@@ -392,7 +548,7 @@ export class App {
     const role = (event.target as HTMLSelectElement).value as ActionRole;
     const draft = this.draft();
     const without = (list: string[]) => list.filter((item) => item !== action);
-    this.edit('actions', {
+    this.edit('protocol', {
       expected_actions:
         role === 'expected' ? [...without(draft.expected_actions), action] : without(draft.expected_actions),
       prohibited_actions:
@@ -418,11 +574,12 @@ export class App {
   protected discard(): void {
     if (this.busy()) return;
     const published = this.published();
+    this.editing.set(null);
     if (published) this.useAsBase(published);
     else {
       this.draft.set({ ...EMPTY_DRAFT });
       this.disabledLayers.set(new Set());
-      this.modelFields.set(new Set());
+      this.corrected.set(new Set());
       this.dirty.set(false);
     }
   }
@@ -430,31 +587,33 @@ export class App {
   // ----- Versions
 
   private provenance(): ProfileVersion['provenance'] {
-    const sources = this.photos()
-      .filter((photo) => photo.status === 'done')
-      .map((photo) => photo.source);
-    if (sources.length === 0 || this.modelFields().size === 0) return 'manual';
+    const sources = this.accepted().map((photo) => photo.source);
+    if (sources.length === 0) return 'manual';
     return sources.every((source) => source === 'on_device') ? 'on_device' : 'in_cloud';
   }
 
   protected async publish(): Promise<void> {
     const user = this.user();
-    if (!this.services || !user || this.busy() || this.issues().length > 0) return;
+    const head = this.current();
+    if (!this.services || !user || !head || this.busy() || this.issues().length > 0) return;
     this.saving.set(true);
     this.saveError.set(null);
     try {
       const version = await publishVersion(this.services.db, {
         organizationId: ORGANIZATION_ID,
-        profileId: PROFILE_ID,
+        organizationName: this.organizationName(),
+        profileId: head.id,
+        profileName: head.name,
         layers: this.layers(),
         effectiveFrom: this.effectiveFrom(),
         expiresAt: this.expiresAt(),
         publishedBy: user.uid,
         provenance: this.provenance(),
-        referencePhotos: this.readCount(),
+        referencePhotos: this.accepted().length,
       });
       this.baseVersion.set(version.version);
       this.dirty.set(false);
+      this.editing.set(null);
       this.notice.set(`Version ${version.version} is published and applied.`);
       await this.refresh(false);
     } catch (cause) {
@@ -466,16 +625,12 @@ export class App {
 
   /** Makes a stored version the applied one, and the base of the draft. */
   protected async apply(version: ProfileVersion): Promise<void> {
-    if (!this.services || this.busy()) return;
+    const head = this.current();
+    if (!this.services || !head || this.busy()) return;
     this.saving.set(true);
     this.saveError.set(null);
     try {
-      const applied = await applyVersion(
-        this.services.db,
-        ORGANIZATION_ID,
-        PROFILE_ID,
-        version.version,
-      );
+      const applied = await applyVersion(this.services.db, ORGANIZATION_ID, head.id, version.version);
       this.useAsBase(applied);
       this.notice.set(`Version ${applied.version} is applied. New edits start from it.`);
       await this.refresh(false);
@@ -487,6 +642,24 @@ export class App {
   }
 
   // ----- Display helpers
+
+  /** Where the proposed value of a layer comes from. */
+  protected evidence(summary: LayerSummary): string {
+    if (this.corrected().has(summary.id)) return 'Set by you';
+    const total = this.readings().length;
+    if (total > 0 && summary.text) return `Seen in ${summary.support} of ${total} photo${total > 1 ? 's' : ''}`;
+    const base = this.baseVersion();
+    if (summary.text && base) return `From version ${base}`;
+    return summary.text ? 'Default' : 'Not proposed by the photos';
+  }
+
+  protected modeLabel(): string {
+    return this.modes.find((option) => option.value === this.mode())?.title ?? '';
+  }
+
+  protected headStatus(head: ProfileHead): string {
+    return head.applied_version > 0 ? `Version ${head.applied_version} applied` : 'Nothing published yet';
+  }
 
   protected sourceLabel(source: string | undefined): string {
     if (source === 'on_device') return 'on-device';
@@ -501,19 +674,15 @@ export class App {
         return 'Waiting';
       case 'reading':
         return 'Reading…';
-      case 'done':
-        return 'Read';
       case 'failed':
         return 'Failed';
+      case 'done':
+        return photo.review === 'accepted' ? 'Validated' : photo.review === 'rejected' ? 'Set aside' : 'To review';
     }
   }
 
   protected seconds(durationMs: number | undefined): string {
     return ((durationMs ?? 0) / 1000).toFixed(1);
-  }
-
-  protected fromModel(field: string): boolean {
-    return this.modelFields().has(field);
   }
 
   protected layerEnabled(id: string): boolean {
