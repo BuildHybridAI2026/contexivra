@@ -38,6 +38,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -45,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,7 +99,9 @@ fun CheckScreen(model: MainViewModel = viewModel()) {
     val context = LocalContext.current
     var showSettings by remember { mutableStateOf(false) }
     var showDemos by remember { mutableStateOf(false) }
-    var expanded by remember { mutableStateOf(false) }
+    var sheetOpen by remember { mutableStateOf(false) }
+    // A new result opens the sheet by itself; closing it leaves buttons to reopen or restart.
+    LaunchedEffect(model.result) { sheetOpen = model.result != null }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) model.check(uri)
     }
@@ -121,21 +127,23 @@ fun CheckScreen(model: MainViewModel = viewModel()) {
                     model.check(Uri.parse("android.resource://${context.packageName}/$demo"))
                 }
             } else {
-                if (!model.busy) {
-                    Rail(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp), onNew = {
-                        expanded = false
-                        model.reset()
-                    })
-                }
                 val result = model.result
-                if (result == null) {
-                    Progress(model, Modifier.align(Alignment.BottomStart))
-                } else {
-                    ResultSheet(result, expanded, onToggle = { expanded = !expanded })
+                when {
+                    model.busy || (result == null && model.error == null) ->
+                        Progress(model, Modifier.align(Alignment.BottomStart))
+                    else -> BottomActions(
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                        error = model.error.takeIf { result == null },
+                        onShow = if (result != null) ({ sheetOpen = true }) else null,
+                        onAgain = { model.video?.let(model::check) },
+                        onNew = model::reset,
+                    )
                 }
             }
         }
 
+        val result = model.result
+        if (result != null && sheetOpen) ResultSheet(result, onDismiss = { sheetOpen = false })
         if (showSettings) SettingsScreen(model, onClose = { showSettings = false })
     }
 }
@@ -245,14 +253,31 @@ private fun BoxScope.Start(
     }
 }
 
+/** Shown when no analysis is running: reopen the last result, run it again, or start over. */
 @Composable
-private fun Rail(modifier: Modifier, onNew: () -> Unit) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(46.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).clickable(onClick = onNew),
-            contentAlignment = Alignment.Center,
-        ) { Text("＋", color = Color.White, fontSize = 20.sp) }
-        Text("New", color = Color.White, fontSize = 11.sp)
+private fun BottomActions(
+    modifier: Modifier,
+    error: String?,
+    onShow: (() -> Unit)?,
+    onAgain: () -> Unit,
+    onNew: () -> Unit,
+) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        error?.let { Text(it, color = Color(0xFFFF8A80)) }
+        if (onShow != null) {
+            Button(onClick = onShow, modifier = Modifier.fillMaxWidth()) { Text("Show the result") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = onAgain, modifier = Modifier.weight(1f)) {
+                Text("Analyze again", color = Color.White)
+            }
+            OutlinedButton(onClick = onNew, modifier = Modifier.weight(1f)) {
+                Text("New video", color = Color.White)
+            }
+        }
     }
 }
 
@@ -301,72 +326,66 @@ private fun Progress(model: MainViewModel, modifier: Modifier) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun BoxScope.ResultSheet(result: CheckResult, expanded: Boolean, onToggle: () -> Unit) {
+private fun ResultSheet(result: CheckResult, onDismiss: () -> Unit) {
     val assessment = result.assessment
     // The critical layer first, then discrepancies, then the rest.
     val ordered = assessment.results.sortedBy {
         when {
             it.critical && it.status == LayerStatus.MISMATCH -> 0
             it.status == LayerStatus.MISMATCH -> 1
-            it.status == LayerStatus.UNKNOWN -> 2
-            it.status == LayerStatus.MATCH -> 3
+            it.status == LayerStatus.MATCH -> 2
+            it.status == LayerStatus.UNKNOWN -> 3
             else -> 4
         }
     }
-    Surface(
-        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        color = Color.White,
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(),
+        // Opaque so that text stays readable; no scrim, so the video stays visible above.
+        containerColor = Color.White,
         contentColor = Color(0xFF14181F),
+        scrimColor = Color.Transparent,
     ) {
         Column(
             Modifier
-                .heightIn(max = if (expanded) 520.dp else 230.dp)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
         ) {
-            Column(Modifier.fillMaxWidth().clickable(onClick = onToggle)) {
-                Box(
-                    Modifier.align(Alignment.CenterHorizontally).size(width = 38.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(2.dp)).background(Color(0xFFCFD3DA)),
-                )
-                Spacer(Modifier.height(10.dp))
-                Row {
-                    Box(Modifier.width(5.dp).height(22.dp).clip(RoundedCornerShape(3.dp)).background(outcomeColor(assessment.outcome)))
-                    Spacer(Modifier.width(8.dp))
-                    Text(assessment.outcome.message, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                }
-                Text(
-                    "This compares visible cues with ${result.profile.organizationId}'s references. " +
-                        "It does not identify or judge the person. " + if (expanded) "" else "Tap for details.",
-                    color = Color(0xFF5D6675),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-                )
+            Row {
+                Box(Modifier.width(5.dp).height(24.dp).clip(RoundedCornerShape(3.dp)).background(outcomeColor(assessment.outcome)))
+                Spacer(Modifier.width(10.dp))
+                Text(assessment.outcome.message, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
-            if (!expanded) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ordered.forEach { layer ->
-                        Row(
-                            Modifier.border(1.dp, Color(0xFFE2E5EA), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor(layer.status)))
-                            Spacer(Modifier.width(5.dp))
-                            Text(layer.label, fontSize = 12.sp)
-                        }
+            Text(
+                "This compares visible cues with ${result.profile.organizationId}'s references. " +
+                    "It does not identify or judge the person.",
+                color = Color(0xFF5D6675),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ordered.forEach { layer ->
+                    Row(
+                        Modifier.border(1.dp, Color(0xFFE2E5EA), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor(layer.status)))
+                        Spacer(Modifier.width(6.dp))
+                        Text(layer.label, fontSize = 12.sp)
                     }
                 }
-            } else {
-                ordered.forEach { LayerRow(it) }
-                Spacer(Modifier.height(8.dp))
-                Text(footer(result), color = Color(0xFF5D6675), fontSize = 11.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("What was read from the video", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                Text(summary(result.merged.observation), color = Color(0xFF5D6675), fontSize = 11.sp)
             }
+            Spacer(Modifier.height(16.dp))
+            Text("Details", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            ordered.forEach { LayerRow(it) }
+            Spacer(Modifier.height(10.dp))
+            Text(footer(result), color = Color(0xFF5D6675), fontSize = 11.sp)
+            Spacer(Modifier.height(10.dp))
+            Text("What was read from the video", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+            Text(summary(result.merged.observation), color = Color(0xFF5D6675), fontSize = 11.sp)
         }
     }
 }

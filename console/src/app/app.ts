@@ -117,6 +117,7 @@ export class App {
   protected readonly usingEmulators = signal(false);
   protected readonly user = signal<User | null>(null);
   protected readonly view = signal<'profile' | 'settings'>('profile');
+  protected readonly menuOpen = signal(false);
 
   // Sign-in
   protected readonly email = signal('');
@@ -212,6 +213,11 @@ export class App {
     this.modelFields.set(new Set());
     this.baseVersion.set(version.version);
     this.dirty.set(false);
+  }
+
+  protected go(view: 'profile' | 'settings'): void {
+    this.view.set(view);
+    this.menuOpen.set(false);
   }
 
   // ----- Sign-in
@@ -496,10 +502,14 @@ export class App {
       case 'reading':
         return 'Reading…';
       case 'done':
-        return `Read ${this.sourceLabel(photo.source)}, ${((photo.durationMs ?? 0) / 1000).toFixed(1)} s`;
+        return 'Read';
       case 'failed':
         return 'Failed';
     }
+  }
+
+  protected seconds(durationMs: number | undefined): string {
+    return ((durationMs ?? 0) / 1000).toFixed(1);
   }
 
   protected fromModel(field: string): boolean {
