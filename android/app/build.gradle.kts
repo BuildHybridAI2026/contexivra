@@ -13,11 +13,11 @@ val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
-val emulatorHost: String = localProperties.getProperty("contexivra.emulatorHost", "10.0.2.2")
+val emulatorHost: String = localProperties.getProperty("contexivra.emulatorHost", "10.0.2.2").trim()
 
 // Release builds only: an App Check debug token registered in the Firebase console, so that
 // an APK shared with judges can call the cloud model without the Play Store. Never committed.
-val appCheckDebugToken: String = localProperties.getProperty("contexivra.appCheckDebugToken", "")
+val appCheckDebugToken: String = localProperties.getProperty("contexivra.appCheckDebugToken", "").trim()
 
 android {
     namespace = "com.contexivra.citizen"
