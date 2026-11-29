@@ -4,6 +4,7 @@ import com.contexivra.citizen.engine.LayerStatus
 import com.contexivra.citizen.engine.Outcome
 import com.contexivra.citizen.engine.SemanticVerdict
 import com.contexivra.citizen.engine.assess
+import com.contexivra.citizen.engine.selectProfile
 import com.contexivra.citizen.model.NOT_VISIBLE
 import com.contexivra.citizen.model.Observation
 import com.contexivra.citizen.model.Profile
@@ -123,6 +124,29 @@ class LayerEngineTest {
         val result = assess(profile(), observation, delivery, today, semantic)
         assertEquals(Outcome.CRITICAL_DISCREPANCY, result.outcome)
         assertEquals(LayerStatus.UNKNOWN, result.results.first { it.layerId == "placement" }.status)
+    }
+
+    @Test fun picksTheOrganizationFromTheMarkingReadInTheVideo() {
+        val other = profile().copy(
+            organizationId = "other-co", organizationName = "Other Co",
+            layers = profile().layers.map { layer ->
+                when (layer.id) {
+                    "uniform" -> layer.copy(reference = mapOf("allowed_uniforms" to listOf(
+                        mapOf("type" to "jacket", "colors" to listOf("blue"), "logo" to "OTHER CO"))))
+                    "vehicle" -> layer.copy(reference = mapOf("allowed_vehicles" to listOf(
+                        mapOf("type" to "car", "marking" to "OTHER CO"))))
+                    else -> layer
+                }
+            },
+        )
+        val all = listOf(other, profile())
+        assertEquals("demo-parcel", selectProfile(all, conforming, today)?.organizationId)
+        // A wrong uniform without logo is still attributed through the vehicle marking.
+        val noLogo = conforming.copy(uniformColors = listOf("green"), logoText = NOT_VISIBLE)
+        assertEquals("demo-parcel", selectProfile(all, noLogo, today)?.organizationId)
+        // Nothing readable, or an unknown brand: no reference is chosen.
+        assertEquals(null, selectProfile(all, conforming.copy(logoText = NOT_VISIBLE, vehicleMarking = "unmarked"), today))
+        assertEquals(null, selectProfile(all, conforming.copy(logoText = "ACME", vehicleMarking = "ACME"), today))
     }
 
     @Test fun optionalBadgeDoesNotLowerCoverage() =

@@ -13,8 +13,6 @@ private const val EMULATOR_APP = "local-emulators"
 private const val EMULATOR_PROJECT = "demo-contexivra"
 private const val FIRESTORE_PORT = 8080
 
-class ProfileNotPublishedException : Exception("The organization has not published this profile yet.")
-
 /** Reads the public projection of published profiles. The app never writes to Firestore. */
 class ProfileRepository(context: Context) {
     val usingEmulator: Boolean = BuildConfig.EMULATOR_HOST.isNotEmpty()
@@ -42,12 +40,13 @@ class ProfileRepository(context: Context) {
         FirebaseFirestore.getInstance()
     }
 
-    suspend fun published(organizationId: String, profileId: String): Profile {
-        val snapshot = firestore.collection("publishedProfiles")
-            .document("${organizationId}_$profileId")
-            .get()
-            .await()
-        val data = snapshot.data ?: throw ProfileNotPublishedException()
-        return profileFromMap(data)
-    }
+    /** Every applied reference, of every organization. Unreadable documents are skipped. */
+    suspend fun published(): List<Profile> =
+        firestore.collection("publishedProfiles").get().await().documents.mapNotNull { document ->
+            try {
+                document.data?.let(::profileFromMap)
+            } catch (e: Exception) {
+                null
+            }
+        }
 }

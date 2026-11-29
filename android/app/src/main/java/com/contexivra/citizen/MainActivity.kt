@@ -71,6 +71,7 @@ import com.contexivra.citizen.engine.LayerResult
 import com.contexivra.citizen.engine.LayerStatus
 import com.contexivra.citizen.engine.Outcome
 import com.contexivra.citizen.model.Observation
+import com.contexivra.citizen.model.key
 import com.contexivra.citizen.ui.theme.ContexivraTheme
 
 class MainActivity : ComponentActivity() {
@@ -222,9 +223,10 @@ private fun BoxScope.Start(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val profile = model.profile
+        val profiles = model.profiles
+        val ready = !profiles.isNullOrEmpty()
         when {
-            profile != null -> Chip(Ok, "${profile.organizationId} · version ${profile.version}")
+            ready -> Chip(Ok, "${profiles!!.size} published reference${if (profiles.size > 1) "s" else ""}")
             model.profileError != null -> {
                 Text(model.profileError.orEmpty(), color = Color(0xFFFF8A80), textAlign = TextAlign.Center)
                 TextButton(onClick = model::loadProfile) { Text("Retry", color = Color.White) }
@@ -232,8 +234,8 @@ private fun BoxScope.Start(
             else -> Chip(Na, "Loading the reference…")
         }
         Spacer(Modifier.height(8.dp))
-        Button(onClick = onPick, enabled = profile != null) { Text("＋  Choose a video") }
-        OutlinedButton(onClick = onToggleDemos, enabled = profile != null) {
+        Button(onClick = onPick, enabled = ready) { Text("＋  Choose a video") }
+        OutlinedButton(onClick = onToggleDemos, enabled = ready) {
             Text("Try a demo video", color = Color.White)
         }
         if (showDemos) {
@@ -330,8 +332,9 @@ private fun Progress(model: MainViewModel, modifier: Modifier) {
 @Composable
 private fun ResultSheet(result: CheckResult, onDismiss: () -> Unit) {
     val assessment = result.assessment
+    val profile = result.profile
     // The critical layer first, then discrepancies, then the rest.
-    val ordered = assessment.results.sortedBy {
+    val ordered = assessment?.results.orEmpty().sortedBy {
         when {
             it.critical && it.status == LayerStatus.MISMATCH -> 0
             it.status == LayerStatus.MISMATCH -> 1
@@ -354,14 +357,20 @@ private fun ResultSheet(result: CheckResult, onDismiss: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
         ) {
-            Row {
-                Box(Modifier.width(5.dp).height(24.dp).clip(RoundedCornerShape(3.dp)).background(outcomeColor(assessment.outcome)))
-                Spacer(Modifier.width(10.dp))
-                Text(assessment.outcome.message, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            }
             Text(
-                "This compares visible cues with ${result.profile.organizationId}'s references. " +
-                    "It does not identify or judge the person.",
+                assessment?.outcome?.message ?: "No published reference matches",
+                color = assessment?.let { outcomeColor(it.outcome) } ?: Warn,
+                fontWeight = FontWeight.Bold,
+                fontSize = 19.sp,
+            )
+            Text(
+                if (profile != null) {
+                    "Compared with ${profile.organizationName} · ${profile.profileName}. " +
+                        "This compares visible cues. It does not identify or judge the person."
+                } else {
+                    "No logo or vehicle marking read in this video belongs to an organization that " +
+                        "published a reference. Confirm with the organization the person claims to work for."
+                },
                 color = Color(0xFF5D6675),
                 fontSize = 12.sp,
                 modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
@@ -378,9 +387,11 @@ private fun ResultSheet(result: CheckResult, onDismiss: () -> Unit) {
                     }
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Text("Details", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            ordered.forEach { LayerRow(it) }
+            if (ordered.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text("Details", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                ordered.forEach { LayerRow(it) }
+            }
             Spacer(Modifier.height(10.dp))
             Text(footer(result), color = Color(0xFF5D6675), fontSize = 11.sp)
             Spacer(Modifier.height(10.dp))
@@ -418,10 +429,12 @@ private fun footer(result: CheckResult): String {
         result.onDeviceCalls == 0 -> "cloud"
         else -> "${result.onDeviceCalls} on-device and ${result.cloudCalls} cloud calls"
     }
-    return "${result.merged.frames} frames read · $source · ${"%.1f".format(result.durationMs / 1000.0)} s · " +
-        "compared: ${(result.assessment.coverage * 100).toInt()} % of layers · " +
+    val base = "${result.merged.frames} frames read · $source · ${"%.1f".format(result.durationMs / 1000.0)} s"
+    val assessment = result.assessment ?: return base
+    val profile = result.profile ?: return base
+    return "$base · compared: ${(assessment.coverage * 100).toInt()} % of layers · " +
         (if (result.semantic) "meaning compared by the model" else "compared by rules only") +
-        " · profile v${result.profile.version}, valid until ${result.profile.expiresAt}"
+        " · version ${profile.version}, valid until ${profile.expiresAt}"
 }
 
 private fun summary(observation: Observation): String = listOf(
@@ -474,17 +487,19 @@ private fun SettingsScreen(model: MainViewModel, onClose: () -> Unit) {
             }
 
             Heading("Reference")
-            val profile = model.profile
-            Text(
-                if (profile != null) {
-                    "${profile.organizationId} / ${profile.profileId}, version ${profile.version}, " +
-                        "valid ${profile.effectiveFrom} to ${profile.expiresAt}"
-                } else {
-                    model.profileError ?: "Loading…"
-                },
-            )
+            Choice(model.forcedProfile == null, "Automatic", "Recognized from the logo or vehicle marking in the video.") {
+                model.forceProfile(null)
+            }
+            model.profiles.orEmpty().forEach { profile ->
+                Choice(
+                    model.forcedProfile == profile.key,
+                    "${profile.organizationName} · ${profile.profileName}",
+                    "Version ${profile.version}, valid ${profile.effectiveFrom} to ${profile.expiresAt}",
+                ) { model.forceProfile(profile.key) }
+            }
+            model.profileError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (model.usingEmulator) Text("Source: local Firebase emulator (debug build)", style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = model::loadProfile) { Text("Reload the reference") }
+            TextButton(onClick = model::loadProfile) { Text("Reload the references") }
 
             Heading("Privacy")
             Text(

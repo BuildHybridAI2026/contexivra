@@ -12,23 +12,21 @@ import com.contexivra.citizen.ai.ClaimReader
 import com.contexivra.citizen.ai.OnDeviceModel
 import com.contexivra.citizen.ai.OnDeviceState
 import com.contexivra.citizen.ai.Source
-import com.contexivra.citizen.data.ProfileNotPublishedException
 import com.contexivra.citizen.data.ProfileRepository
 import com.contexivra.citizen.engine.Assessment
 import com.contexivra.citizen.engine.MergedObservation
 import com.contexivra.citizen.engine.SemanticVerdict
 import com.contexivra.citizen.engine.assess
 import com.contexivra.citizen.engine.mergeObservations
+import com.contexivra.citizen.engine.selectProfile
 import com.contexivra.citizen.model.Observation
 import com.contexivra.citizen.model.Profile
 import com.contexivra.citizen.model.Statement
+import com.contexivra.citizen.model.key
 import com.contexivra.citizen.video.FrameSource
 import com.contexivra.citizen.video.samplePositions
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-
-const val ORGANIZATION_ID = "demo-parcel"
-const val PROFILE_ID = "delivery"
 
 enum class FrameStatus { PENDING, READING, DONE, FAILED }
 
@@ -38,8 +36,9 @@ enum class Phase { IDLE, READING, COMPARING, DONE }
 
 data class CheckResult(
     val merged: MergedObservation,
-    val assessment: Assessment,
-    val profile: Profile,
+    /** Null when no published reference matches the markings read in the video. */
+    val assessment: Assessment?,
+    val profile: Profile?,
     val onDeviceCalls: Int,
     val cloudCalls: Int,
     /** True when the model's comparison of meanings was used, false for rules only. */
@@ -55,7 +54,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     var settings by mutableStateOf(store.load())
         private set
-    var profile by mutableStateOf<Profile?>(null)
+    var profiles by mutableStateOf<List<Profile>?>(null)
+        private set
+    /** Key of a reference chosen by hand in the settings; null means automatic. */
+    var forcedProfile by mutableStateOf<String?>(null)
         private set
     var profileError by mutableStateOf<String?>(null)
         private set
@@ -84,13 +86,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         profileError = null
         viewModelScope.launch {
             try {
-                profile = repository.published(ORGANIZATION_ID, PROFILE_ID)
-            } catch (e: ProfileNotPublishedException) {
-                profileError = e.message
+                val loaded = repository.published()
+                profiles = loaded
+                if (loaded.none { it.key == forcedProfile }) forcedProfile = null
+                if (loaded.isEmpty()) profileError = "No organization has published a reference yet."
             } catch (e: Exception) {
-                profileError = "The reference profile could not be loaded: ${e.message}"
+                profileError = "The references could not be loaded: ${e.message}"
             }
         }
+    }
+
+    fun forceProfile(key: String?) {
+        if (!busy) forcedProfile = key
     }
 
     fun updateSettings(updated: Settings) {
@@ -123,9 +130,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Reads the sampled frames one after the other, merges them, then compares. */
     fun check(uri: Uri) {
         if (busy) return
-        val reference = profile
-        if (reference == null) {
-            error = profileError ?: "The reference profile is not loaded yet."
+        val references = profiles
+        if (references.isNullOrEmpty()) {
+            error = profileError ?: "The references are not loaded yet."
             return
         }
         video = uri
@@ -175,7 +182,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             phase = Phase.COMPARING
             val merged = mergeObservations(readings)
-            val semantic: Map<String, SemanticVerdict> = try {
+            val today = LocalDate.now().toString()
+            val reference = references.firstOrNull { it.key == forcedProfile }
+                ?: selectProfile(references, merged.observation, today)
+            val semantic: Map<String, SemanticVerdict> = if (reference == null) emptyMap() else try {
                 val (verdicts, source) = reader.match(reference, merged.observation)
                 count(source)
                 verdicts
@@ -184,7 +194,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             result = CheckResult(
                 merged = merged,
-                assessment = assess(reference, merged.observation, Statement(), LocalDate.now().toString(), semantic),
+                assessment = reference?.let { assess(it, merged.observation, Statement(), today, semantic) },
                 profile = reference,
                 onDeviceCalls = onDevice,
                 cloudCalls = cloud,

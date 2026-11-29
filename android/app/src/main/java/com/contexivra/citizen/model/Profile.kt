@@ -13,6 +13,9 @@ data class Layer(
 data class Profile(
     val organizationId: String,
     val profileId: String,
+    /** Display names. Fall back to the identifiers for versions published without them. */
+    val organizationName: String,
+    val profileName: String,
     val version: Int,
     val effectiveFrom: String,
     val expiresAt: String,
@@ -43,6 +46,8 @@ fun profileFromMap(data: Map<String, Any?>): Profile {
     return Profile(
         organizationId = string("organization_id"),
         profileId = string("profile_id"),
+        organizationName = (data["organization_name"] as? String)?.takeIf { it.isNotBlank() } ?: string("organization_id"),
+        profileName = (data["profile_name"] as? String)?.takeIf { it.isNotBlank() } ?: string("profile_id"),
         version = (data["version"] as? Number)?.toInt()
             ?: throw InvalidProfileException("Profile field \"version\" is missing."),
         effectiveFrom = string("effective_from"),
@@ -50,3 +55,6 @@ fun profileFromMap(data: Map<String, Any?>): Profile {
         layers = layers,
     )
 }
+
+/** Identifies a published reference across organizations. */
+val Profile.key: String get() = "${organizationId}_$profileId"
