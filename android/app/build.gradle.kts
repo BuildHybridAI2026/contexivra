@@ -15,6 +15,10 @@ val localProperties = Properties().apply {
 }
 val emulatorHost: String = localProperties.getProperty("contexivra.emulatorHost", "10.0.2.2")
 
+// Release builds only: an App Check debug token registered in the Firebase console, so that
+// an APK shared with judges can call the cloud model without the Play Store. Never committed.
+val appCheckDebugToken: String = localProperties.getProperty("contexivra.appCheckDebugToken", "")
+
 android {
     namespace = "com.contexivra.citizen"
     compileSdk {
@@ -31,18 +35,21 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "EMULATOR_HOST", "\"\"")
+        buildConfigField("String", "APP_CHECK_DEBUG_TOKEN", "\"\"")
         buildConfigField("String", "CLOUD_MODEL", "\"gemini-3.5-flash-lite\"")
     }
 
     buildTypes {
+        // Local environment: Auth and Firestore on the Firebase emulators.
         debug {
             buildConfigField("String", "EMULATOR_HOST", "\"$emulatorHost\"")
         }
+        // Deployed environment: the real Firebase project.
         release {
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
+            buildConfigField("String", "APP_CHECK_DEBUG_TOKEN", "\"$appCheckDebugToken\"")
+            // Signed with the debug key so that the APK installs without a private keystore.
+            // Not suitable for a store release.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -71,6 +78,7 @@ dependencies {
     // Firebase. The on-device SDK is not in the BoM yet, so the AI libraries are pinned.
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.firestore)
+    implementation(libs.firebase.auth)
     implementation(libs.firebase.ai)
     implementation(libs.firebase.ai.ondevice)
     implementation(libs.firebase.appcheck.debug)

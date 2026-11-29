@@ -42,12 +42,34 @@
                   "maximumError": "16kB"
                 }
               ],
-              "outputHashing": "all"
+              "outputHashing": "all",
+              "assets": [
+                {
+                  "glob": "**/*",
+                  "input": "public"
+                },
+                {
+                  "glob": "firebase-config.json",
+                  "input": "config/production",
+                  "output": "/"
+                }
+              ]
             },
             "development": {
               "optimization": false,
               "extractLicenses": false,
-              "sourceMap": true
+              "sourceMap": true,
+              "assets": [
+                {
+                  "glob": "**/*",
+                  "input": "public"
+                },
+                {
+                  "glob": "firebase-config.json",
+                  "input": "config/local",
+                  "output": "/"
+                }
+              ]
             }
           },
           "defaultConfiguration": "production"

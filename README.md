@@ -43,15 +43,12 @@ local emulator.
 ```bash
 cd console
 npm install
-cp public/firebase-config.example.json public/firebase-config.json   # then fill the "firebase" block
+cp config/firebase-config.local.example.json config/local/firebase-config.json   # then fill the "firebase" block
 npm start
 ```
 
 Open http://localhost:4200 in Chrome on desktop (version 139 or higher).
 
-- `firebase-config.json` is git-ignored. It holds the **web app** configuration of your
-  Firebase project, never a service account key.
-- Keep the `emulators` block to store data locally. Remove it to use the real project.
 - AI inference is not emulated. On-device inference runs in Chrome itself and needs
   `chrome://flags/#prompt-api-for-gemini-nano-multimodal-input` set to Enabled. Chrome must
   report a working GPU or CPU class in `chrome://on-device-internals`.
@@ -63,10 +60,10 @@ cd android
 ./gradlew :app:installDebug      # needs app/google-services.json from your Firebase project
 ```
 
-- Debug builds read the published profile from the local Firestore emulator. On the Android
-  emulator this works as is (`10.0.2.2`). On a phone connected by USB, add
-  `contexivra.emulatorHost=localhost` to `android/local.properties` and run
-  `adb reverse tcp:8080 tcp:8080`. An empty value uses the real Firebase project.
+- Debug builds use the local emulators. On the Android emulator this works as is
+  (`10.0.2.2`). On a phone connected by USB, add `contexivra.emulatorHost=localhost` to
+  `android/local.properties` and run `adb reverse tcp:8080 tcp:8080` and
+  `adb reverse tcp:9099 tcp:9099`.
 - Publish a profile from the console first, otherwise the app has no reference to compare.
 - Inference is hybrid (`PREFER_ON_DEVICE`): Gemini Nano on phones that support it, the cloud
   model otherwise. The result screen shows which one answered.
@@ -77,6 +74,27 @@ cd android
 cd console && npm test -- --watch=false
 cd android && ./gradlew :app:testDebugUnitTest
 ```
+
+## Environments
+
+Nothing has to be edited to switch between the local and the deployed environment: the
+build chooses.
+
+| | Local | Deployed |
+|---|---|---|
+| Data and sign-in | Firebase emulators (`demo-contexivra`) | Real Firebase project |
+| Console | `npm start` reads `config/local/firebase-config.json` (has an `emulators` block) | `npm run build` bundles `config/production/firebase-config.json` (no `emulators` block) |
+| Citizen app | `./gradlew :app:assembleDebug` | `./gradlew :app:assembleRelease` |
+| AI inference | Real, in both: on-device, or the cloud model of the real project |
+
+- Both `firebase-config.json` files are git-ignored. They hold the **web app** configuration
+  of the Firebase project, never a service account key. Examples are in `console/config/`.
+- The release APK is signed with the debug key so that it installs without a private
+  keystore. To let it call the cloud model, register an App Check debug token in the
+  Firebase console and put it in `android/local.properties` as
+  `contexivra.appCheckDebugToken=...` before building.
+- `tools/admin/seed-production.mjs` creates the demo organization and its administrator in
+  the real project. It is trusted code that uses a service account: see its header.
 
 ## License
 

@@ -1,0 +1,12 @@
+{
+  "name": "contexivra-admin-tools",
+  "private": true,
+  "type": "module",
+  "description": "Trusted, server-side scripts for the real Firebase project. Never bundled in a client.",
+  "scripts": {
+    "seed": "node seed-production.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}

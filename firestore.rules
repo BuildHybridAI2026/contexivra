@@ -9,8 +9,10 @@ service cloud.firestore {
     }
 
     // Minimal approved projection, read by the citizen app. Never deleted from a client.
+    // Readers must be signed in: the citizen app signs in anonymously, which identifies an
+    // installation, not a person.
     match /publishedProfiles/{publishedId} {
-      allow read: if true;
+      allow read: if request.auth != null;
       allow create, update: if isAdmin(request.resource.data.organization_id)
         && publishedId == request.resource.data.organization_id + '_' + request.resource.data.profile_id;
     }
