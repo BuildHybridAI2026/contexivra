@@ -142,7 +142,7 @@ cd android                       # needs app/google-services.json from your Fire
 
 ```bash
 cd console && npm test -- --watch=false       # 18 tests
-cd android && ./gradlew :app:testDebugUnitTest # 25 tests
+cd android && ./gradlew :app:testDebugUnitTest # 26 tests
 ```
 
 ## Environments

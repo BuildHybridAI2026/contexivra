@@ -64,7 +64,7 @@ git-ignored. On the team's machine Gradle ran with Android Studio's Java runtime
 
 | Command | What it does |
 |---|---|
-| `./gradlew :app:testDebugUnitTest` | Unit tests (25): answer validation, vote, layer engine on the scenarios, choice of the reference, limits on the model's opinion |
+| `./gradlew :app:testDebugUnitTest` | Unit tests (26): answer validation, vote, layer engine on the scenarios, choice of the reference, limits on the model's opinion |
 | `./gradlew :app:assembleDebug` | Debug APK, **local** environment (emulators). `app/build/outputs/apk/debug/app-debug.apk` |
 | `./gradlew :app:assembleRelease` | Release APK, **deployed** environment (real project). `app/build/outputs/apk/release/app-release.apk`. Signed with the debug key so that it installs without a private keystore |
 | `./gradlew :app:assembleDebug -Pcontexivra.emulatorHost=localhost` | Debug APK for a phone connected by USB |
@@ -126,6 +126,7 @@ The service account key stays outside the repository and is never read by a clie
 | Citizen app, local, payment video | Same | "Do not proceed", actions layer in mismatch |
 | Citizen app, local, wrong uniform | Same | "Check further"; reference found through the van marking |
 | Citizen app, release APK, real project | Same, after a reference was published on the deployed console | "Looks consistent"; anonymous sign-in and App Check token accepted |
+| Citizen app, release APK, payment video | Same | "Do not proceed" |
 | On-device inference on Android | — | **Not run: no compatible phone** |
 | "Unlisted vehicle" video | — | **Not run** |
 
